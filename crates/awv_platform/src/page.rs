@@ -1,0 +1,57 @@
+use awv_layout::{layout_with, Viewport};
+use awv_render::{build_display_list, render, Canvas, Command, Fonts};
+
+const MAX_PAGE_HEIGHT: u32 = 16384;
+const MAX_TILE_HEIGHT: u32 = 2048;
+
+/// A loaded page, painted on demand in horizontal strips.
+pub struct Page {
+    fonts: Fonts,
+    list: Vec<Command>,
+    scale: f32,
+    width: u32,
+    height: u32,
+}
+
+impl Page {
+    pub fn open(html: &str, width: u32, min_height: u32, density: f32) -> Option<Page> {
+        if !density.is_finite() || density <= 0.0 {
+            return None;
+        }
+        let width = width.clamp(1, 4096);
+        let fonts = Fonts::load().ok()?;
+        let doc = awv_html::parse(html).ok()?;
+        let styles = awv_css::style_document(&doc);
+        let viewport = Viewport {
+            width: width as f32 / density,
+            height: min_height as f32 / density,
+        };
+        let layout = layout_with(&doc, &styles, viewport, &fonts);
+        let list = build_display_list(&doc, &styles, &layout);
+        let height = ((layout.content_height * density).ceil() as u32)
+            .max(min_height)
+            .clamp(1, MAX_PAGE_HEIGHT);
+        Some(Page {
+            fonts,
+            list,
+            scale: density,
+            width,
+            height,
+        })
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub fn tile(&self, top: u32, height: u32) -> Option<Vec<u8>> {
+        if top >= self.height || height == 0 {
+            return None;
+        }
+        let height = height.min(self.height - top).min(MAX_TILE_HEIGHT);
+        let mut canvas = Canvas::new(self.width, height);
+        let scroll = top as f32 / self.scale;
+        render(&mut canvas, &self.fonts, &self.list, scroll, self.scale);
+        Some(canvas.pixels().to_vec())
+    }
+}

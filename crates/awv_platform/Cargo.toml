@@ -1,0 +1,18 @@
+[package]
+name = "awv_platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No workspace lints here: JNI exports need `#[no_mangle]`, which
+# `unsafe_code = "forbid"` rejects.
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+awv_css = { path = "../awv_css" }
+awv_html = { path = "../awv_html" }
+awv_layout = { path = "../awv_layout" }
+awv_render = { path = "../awv_render" }
+jni = "0.21"

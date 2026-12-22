@@ -33,6 +33,11 @@ impl Canvas {
         self.height
     }
 
+    /// RGBA bytes, row by row.
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
     pub fn pixel(&self, x: u32, y: u32) -> Option<Color> {
         if x >= self.width || y >= self.height {
             return None;
