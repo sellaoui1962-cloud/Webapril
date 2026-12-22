@@ -126,6 +126,9 @@ fn inline_styles(base: &str, html: &str) -> String {
         .filter(|&id| {
             doc.attribute(id, "rel")
                 .is_some_and(|r| r.eq_ignore_ascii_case("stylesheet"))
+                && !doc
+                    .attribute(id, "media")
+                    .is_some_and(|m| m.trim().eq_ignore_ascii_case("print"))
         })
         .take(MAX_SHEETS)
         .collect();

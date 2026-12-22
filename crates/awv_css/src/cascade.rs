@@ -1,4 +1,4 @@
-use crate::parser::{parse_declarations, parse_stylesheet, Declaration, Stylesheet};
+use crate::parser::{parse_declarations, parse_stylesheet, parse_stylesheet_for, Declaration, Stylesheet};
 use crate::tokenizer::Token;
 use crate::values::{Border, BorderStyle, Color, Edges, Length};
 use awv_dom::{Document, NodeId};
@@ -19,6 +19,7 @@ h4, h5, h6, tbody, thead, tfoot, tr, caption, figure, figcaption, details, summa
 address, fieldset { display: block }
 svg, select, textarea, [hidden] { display: none }
 a { color: #0b57d0 }
+center { text-align: center }
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,7 +27,25 @@ pub enum Display {
     Block,
     Inline,
     InlineBlock,
+    Flex,
     None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    /// The side where the base direction starts.
+    Start,
+    Left,
+    Right,
+    Center,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Justify {
+    Start,
+    Center,
+    End,
+    Between,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,6 +66,11 @@ pub struct ComputedStyle {
     pub italic: bool,
     /// Base direction is right to left.
     pub rtl: bool,
+    pub align: Align,
+    pub column: bool,
+    pub wrap: bool,
+    pub gap: f32,
+    pub justify: Justify,
     pub line_height: LineHeight,
     pub width: Length,
     pub height: Length,
@@ -66,6 +90,11 @@ impl ComputedStyle {
             font_weight: 400,
             italic: false,
             rtl: false,
+            align: Align::Start,
+            column: false,
+            wrap: false,
+            gap: 0.0,
+            justify: Justify::Start,
             line_height: LineHeight::Normal,
             width: Length::Auto,
             height: Length::Auto,
@@ -84,6 +113,7 @@ impl ComputedStyle {
             font_weight: parent.font_weight,
             italic: parent.italic,
             rtl: parent.rtl,
+            align: parent.align,
             line_height: parent.line_height,
             ..Self::initial()
         }
@@ -110,11 +140,16 @@ impl StyleTree {
 /// Styles a document using the built-in sheet, its `<style>` elements and
 /// `style` attributes.
 pub fn style_document(doc: &Document) -> StyleTree {
+    style_document_for(doc, 400.0)
+}
+
+/// Like [`style_document`], evaluating `@media` for a viewport `width`.
+pub fn style_document_for(doc: &Document, width: f32) -> StyleTree {
     let user_agent = parse_stylesheet(USER_AGENT);
     let author: Vec<Stylesheet> = doc
         .elements_by_tag_name("style")
         .into_iter()
-        .map(|id| parse_stylesheet(&doc.text_content(id)))
+        .map(|id| parse_stylesheet_for(&doc.text_content(id), width))
         .collect();
     let mut tree = StyleTree::default();
     let mut root_size = None;
@@ -236,11 +271,33 @@ fn apply(style: &mut ComputedStyle, parent: &ComputedStyle, d: &Declaration, rem
             Some("inline") => style.display = Display::Inline,
             Some("inline-block") => style.display = Display::InlineBlock,
             Some("none") => style.display = Display::None,
+            Some("flex" | "inline-flex") => style.display = Display::Flex,
             _ => {}
         },
         "direction" => match word {
             Some("rtl") => style.rtl = true,
             Some("ltr") => style.rtl = false,
+            _ => {}
+        },
+        "text-align" => match word {
+            Some("left") => style.align = Align::Left,
+            Some("right") => style.align = Align::Right,
+            Some("center") => style.align = Align::Center,
+            Some("start") => style.align = Align::Start,
+            _ => {}
+        },
+        "flex-direction" => style.column = word.is_some_and(|w| w.starts_with("column")),
+        "flex-wrap" => style.wrap = word.is_some_and(|w| w.starts_with("wrap")),
+        "gap" | "column-gap" => {
+            if let Some(Length::Px(v)) = d.value.first().and_then(size) {
+                style.gap = v;
+            }
+        }
+        "justify-content" => match word {
+            Some("center" | "space-around" | "space-evenly") => style.justify = Justify::Center,
+            Some("flex-end" | "end") => style.justify = Justify::End,
+            Some("space-between") => style.justify = Justify::Between,
+            Some("flex-start" | "start") => style.justify = Justify::Start,
             _ => {}
         },
         "color" => {

@@ -99,3 +99,28 @@ fn arabic_inside_left_to_right_text_is_reordered() {
         .collect();
     assert_eq!(words, ["a", "بكم", "مرحبا", "b"]);
 }
+
+#[test]
+fn flex_and_inline_blocks_share_a_row() {
+    for display in ["flex", "block"] {
+        let (d, l) = run(&format!(
+            "<body style='margin:0'><div style='display:{display}'>\
+             <div id=a style='display:inline-block'>aa</div>\
+             <div id=b style='display:inline-block'>bb</div></div>"
+        ));
+        let (a, b) = (get(&d, &l, "a"), get(&d, &l, "b"));
+        assert_eq!(a.content.y, b.content.y, "{display}");
+        assert!(b.content.x >= a.content.x + a.content.width, "{display}");
+    }
+}
+
+#[test]
+fn media_queries_and_centering() {
+    let (d, l) = run("<style>@media (min-width: 600px) { #a { width: 100px } }\
+        @media print { #a { width: 5px } }</style><body style='margin:0'>\
+        <div id=a style='text-align:center'>x</div>");
+    let a = get(&d, &l, "a");
+    // The test styles for the default 400px, so neither block applies.
+    assert_eq!(a.content.width, 800.0);
+    assert!(a.text[0].rect.x > 390.0);
+}

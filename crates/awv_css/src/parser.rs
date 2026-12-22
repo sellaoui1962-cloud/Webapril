@@ -75,11 +75,59 @@ pub fn parse_declarations(input: &str) -> Vec<Declaration> {
     declarations(&tokenize(input))
 }
 
-/// Parses a stylesheet. At-rules and rules with unsupported selectors are skipped.
+/// Parses a stylesheet for a 400px wide screen.
 pub fn parse_stylesheet(input: &str) -> Stylesheet {
-    let tokens = tokenize(input);
-    let mut rest = tokens.as_slice();
+    parse_stylesheet_for(input, 400.0)
+}
+
+/// Parses a stylesheet, keeping `@media` blocks that match `width`. Other
+/// at-rules and rules with unsupported selectors are skipped.
+pub fn parse_stylesheet_for(input: &str, width: f32) -> Stylesheet {
     let mut sheet = Stylesheet::default();
+    rules(&tokenize(input), width, 0, &mut sheet);
+    sheet
+}
+
+/// Screen type and pixel or em width conditions. Anything unknown is false.
+fn media_matches(query: &[Token], width: f32) -> bool {
+    query.split(|t| *t == Token::Comma).any(|one| {
+        let words: Vec<&Token> = one.iter().filter(|t| **t != Token::Whitespace).collect();
+        let mut rest = words.as_slice();
+        loop {
+            match rest {
+                [] => return true,
+                [Token::Ident(w), tail @ ..]
+                    if ["screen", "all", "and", "only"]
+                        .iter()
+                        .any(|k| w.eq_ignore_ascii_case(k)) =>
+                {
+                    rest = tail;
+                }
+                [Token::Open('('), Token::Ident(feature), Token::Colon, value, Token::Close(')'), tail @ ..] =>
+                {
+                    let limit = match value {
+                        Token::Dimension(v, unit) if unit == "px" => *v,
+                        Token::Dimension(v, unit) if unit == "em" || unit == "rem" => v * 16.0,
+                        _ => return false,
+                    };
+                    let ok = match feature.to_ascii_lowercase().as_str() {
+                        "min-width" => width >= limit,
+                        "max-width" => width <= limit,
+                        _ => false,
+                    };
+                    if !ok {
+                        return false;
+                    }
+                    rest = tail;
+                }
+                _ => return false,
+            }
+        }
+    })
+}
+
+fn rules(tokens: &[Token], width: f32, depth: usize, sheet: &mut Stylesheet) {
+    let mut rest = tokens;
     while let Some(first) = rest.first() {
         if *first == Token::Whitespace {
             rest = &rest[1..];
@@ -98,15 +146,19 @@ pub fn parse_stylesheet(input: &str) -> Stylesheet {
         }
         let body = &rest[open + 1..];
         let close = find_top(body, |t| *t == Token::Close('}'));
-        if !at_rule {
-            if let Some(selectors) = Selector::parse_list(&rest[..open]) {
-                sheet.rules.push(Rule {
-                    selectors,
-                    declarations: declarations(&body[..close]),
-                });
+        if let Token::AtKeyword(name) = first {
+            if name.eq_ignore_ascii_case("media")
+                && depth < 8
+                && media_matches(&rest[1..open], width)
+            {
+                rules(&body[..close], width, depth + 1, sheet);
             }
+        } else if let Some(selectors) = Selector::parse_list(&rest[..open]) {
+            sheet.rules.push(Rule {
+                selectors,
+                declarations: declarations(&body[..close]),
+            });
         }
         rest = body.get(close + 1..).unwrap_or(&[]);
     }
-    sheet
 }

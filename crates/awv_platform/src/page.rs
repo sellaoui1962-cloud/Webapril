@@ -40,11 +40,11 @@ impl Page {
         let width = width.clamp(1, 4096);
         let fonts = Fonts::load().ok()?;
         let doc = awv_html::parse(html).ok()?;
-        let styles = awv_css::style_document(&doc);
         let viewport = Viewport {
             width: width as f32 / density,
             height: min_height as f32 / density,
         };
+        let styles = awv_css::style_document_for(&doc, viewport.width);
         let layout = layout_with(&doc, &styles, viewport, &fonts);
         let list = build_display_list(&doc, &styles, &layout);
         let height = ((layout.content_height * density).ceil() as u32)

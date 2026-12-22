@@ -1,7 +1,9 @@
 //! Block and inline layout. Coordinates are CSS pixels from the top left of
 //! the document.
 
-use awv_css::{Border, BorderStyle, ComputedStyle, Display, Length, LineHeight, StyleTree};
+use awv_css::{
+    Align, Border, BorderStyle, ComputedStyle, Display, Justify, Length, LineHeight, StyleTree,
+};
 use awv_dom::{Document, NodeData, NodeId};
 use std::collections::HashMap;
 use unicode_bidi::{BidiInfo, Level};
@@ -123,7 +125,7 @@ pub fn layout_with(
         let style = engine.style(id)?;
         let top = resolve(style.margin.top, viewport.width);
         (style.display != Display::None)
-            .then(|| engine.block(id, style, 0.0, top, viewport.width, 0))
+            .then(|| engine.block(id, style, 0.0, top, viewport.width, false, 0))
     });
     let content_height = root.as_ref().map_or(0.0, |b| {
         let r = b.border_box();
@@ -204,7 +206,7 @@ impl<'a> Engine<'a> {
     fn is_block(&self, id: NodeId) -> bool {
         self.doc.descendants(id).into_iter().any(|n| {
             self.style(n)
-                .is_some_and(|s| matches!(s.display, Display::Block | Display::InlineBlock))
+                .is_some_and(|s| s.display != Display::Inline && s.display != Display::None)
         })
     }
 
@@ -216,6 +218,7 @@ impl<'a> Engine<'a> {
         left: f32,
         top: f32,
         available: f32,
+        fill: bool,
         depth: usize,
     ) -> LayoutBox {
         let pad = |l| resolve(l, available).max(0.0);
@@ -238,7 +241,9 @@ impl<'a> Engine<'a> {
             left: resolve(style.margin.left, available),
         };
         let extra = padding.left + padding.right + border.left + border.right;
-        let width = match style.width {
+        // A row item already has its width, so it fills what it was given.
+        let specified = if fill { Length::Auto } else { style.width };
+        let width = match specified {
             Length::Auto => (available - margin.left - margin.right - extra).max(0.0),
             length => {
                 let width = resolve(length, available);
@@ -275,15 +280,43 @@ impl<'a> Engine<'a> {
         let mut cursor = result.content.y;
         let mut previous_margin = 0.0;
         let mut inline = Inline::default();
+        // Flex items, or a run of inline-blocks, waiting to be placed in a row.
+        let flex = style.display == Display::Flex;
+        let mut row = Vec::new();
         if depth < MAX_DEPTH {
             for &child in self.doc.children(node) {
-                match self.style(child) {
-                    Some(s) if s.display == Display::None => {}
+                let child_style = self.style(child);
+                if child_style.is_some_and(|s| s.display == Display::None) {
+                    continue;
+                }
+                let is_text = matches!(
+                    self.doc.node(child).map(|n| n.data()),
+                    Some(NodeData::Text(_))
+                );
+                let blank = is_text && self.doc.text_content(child).trim().is_empty();
+                let item = if flex {
+                    !blank && (is_text || child_style.is_some())
+                } else {
+                    child_style.is_some_and(|s| s.display == Display::InlineBlock)
+                };
+                if item {
+                    self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style);
+                    row.push(child);
+                    continue;
+                }
+                if flex || (blank && !row.is_empty()) {
+                    continue;
+                }
+                if !row.is_empty() {
+                    cursor += std::mem::take(&mut previous_margin);
+                    self.row(&mut row, style, &mut result, &mut cursor, depth);
+                }
+                match child_style {
                     Some(s) if self.is_block(child) => {
-                        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style.rtl);
+                        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style);
                         let gap = collapse(previous_margin, resolve(s.margin.top, width));
                         let x = result.content.x;
-                        let laid = self.block(child, s, x, cursor + gap, width, depth + 1);
+                        let laid = self.block(child, s, x, cursor + gap, width, false, depth + 1);
                         let r = laid.border_box();
                         cursor = r.y + r.height;
                         previous_margin = laid.margin.bottom;
@@ -293,7 +326,11 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style.rtl);
+        if !row.is_empty() {
+            cursor += std::mem::take(&mut previous_margin);
+            self.row(&mut row, style, &mut result, &mut cursor, depth);
+        }
+        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style);
         result.content.height = match style.height {
             Length::Px(h) => h,
             // Percentage heights are not supported and behave as auto.
@@ -363,7 +400,7 @@ impl<'a> Engine<'a> {
         target: &mut LayoutBox,
         cursor: &mut f32,
         previous_margin: &mut f32,
-        rtl: bool,
+        style: &ComputedStyle,
     ) {
         let items = std::mem::take(inline).items;
         if items.is_empty() {
@@ -379,14 +416,14 @@ impl<'a> Engine<'a> {
                     if line.is_empty() {
                         *cursor += height;
                     } else {
-                        self.place_line(&line, target, cursor, rtl);
+                        self.place_line(&line, target, cursor, style);
                         line.clear();
                         used = 0.0;
                     }
                 }
                 Item::Word { width, space, .. } => {
                     if !line.is_empty() && used + space + width > available {
-                        self.place_line(&line, target, cursor, rtl);
+                        self.place_line(&line, target, cursor, style);
                         line.clear();
                         used = 0.0;
                     }
@@ -400,12 +437,19 @@ impl<'a> Engine<'a> {
             }
         }
         if !line.is_empty() {
-            self.place_line(&line, target, cursor, rtl);
+            self.place_line(&line, target, cursor, style);
         }
     }
 
     /// Reorders one line with the Unicode bidirectional algorithm and places it.
-    fn place_line(&self, line: &[Item<'a>], target: &mut LayoutBox, cursor: &mut f32, rtl: bool) {
+    fn place_line(
+        &self,
+        line: &[Item<'a>],
+        target: &mut LayoutBox,
+        cursor: &mut f32,
+        block: &ComputedStyle,
+    ) {
+        let rtl = block.rtl;
         // The line as one logical string, remembering where each part came from.
         let mut joined = String::new();
         let mut parts = Vec::new();
@@ -466,10 +510,15 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        let mut x = target.content.x;
-        if rtl {
-            x += target.content.width - total;
-        }
+        let free = target.content.width - total;
+        let mut x = target.content.x
+            + match block.align {
+                Align::Left => 0.0,
+                Align::Right => free,
+                Align::Center => free / 2.0,
+                Align::Start if rtl => free,
+                Align::Start => 0.0,
+            };
         for (word, width, piece_rtl) in pieces {
             if let Some((node, text)) = word {
                 target.text.push(Fragment {
@@ -487,5 +536,153 @@ impl<'a> Engine<'a> {
             x += width;
         }
         *cursor += height;
+    }
+
+    /// The width a subtree would take without wrapping, including its box.
+    fn preferred(&self, id: NodeId, parent: &ComputedStyle, base: f32, depth: usize) -> f32 {
+        if let Some(NodeData::Text(text)) = self.doc.node(id).map(|n| n.data()) {
+            let words: Vec<&str> = text.split_ascii_whitespace().collect();
+            return self.measurer.width(&words.join(" "), parent);
+        }
+        let Some(style) = self.style(id) else {
+            return 0.0;
+        };
+        if style.display == Display::None || depth >= MAX_DEPTH {
+            return 0.0;
+        }
+        let extra = resolve(style.padding.left, base)
+            + resolve(style.padding.right, base)
+            + border_width(style.border.left)
+            + border_width(style.border.right)
+            + resolve(style.margin.left, base)
+            + resolve(style.margin.right, base);
+        if style.width != Length::Auto {
+            return resolve(style.width, base) + extra;
+        }
+        let row = style.display == Display::Flex && !style.column;
+        let (mut widest, mut run) = (0.0f32, 0.0f32);
+        for &child in self.doc.children(id) {
+            let width = self.preferred(child, style, base, depth + 1);
+            let breaks = !row
+                && self
+                    .style(child)
+                    .is_some_and(|s| matches!(s.display, Display::Block | Display::Flex));
+            if breaks {
+                widest = widest.max(run).max(width);
+                run = 0.0;
+            } else if width > 0.0 {
+                let space = if row { style.gap } else { 0.0 };
+                run += width + if run > 0.0 { space } else { 0.0 };
+            }
+        }
+        widest.max(run) + extra
+    }
+
+    /// Places `items` side by side, wrapping or shrinking them to fit.
+    fn row(
+        &self,
+        items: &mut Vec<NodeId>,
+        style: &'a ComputedStyle,
+        target: &mut LayoutBox,
+        cursor: &mut f32,
+        depth: usize,
+    ) {
+        let available = target.content.width;
+        let flex = style.display == Display::Flex;
+        let (wrap, gap) = if flex {
+            (style.wrap || style.column, style.gap)
+        } else {
+            (true, 0.0)
+        };
+        let mut lines: Vec<Vec<(NodeId, f32)>> = vec![Vec::new()];
+        let mut used = 0.0f32;
+        for id in std::mem::take(items) {
+            let width = if flex && style.column {
+                available
+            } else {
+                // A little slack avoids wrapping through float rounding.
+                (self.preferred(id, style, available, depth + 1) + 0.5).min(available)
+            };
+            let Some(line) = lines.last_mut() else { return };
+            if wrap && !line.is_empty() && used + gap + width > available {
+                lines.push(vec![(id, width)]);
+                used = width;
+            } else {
+                used += width + if line.is_empty() { 0.0 } else { gap };
+                line.push((id, width));
+            }
+        }
+        for line in lines {
+            let count = line.len();
+            if count == 0 {
+                continue;
+            }
+            let gaps = gap * (count - 1) as f32;
+            let sum: f32 = line.iter().map(|(_, w)| w).sum();
+            let room = (available - gaps).max(0.0);
+            let shrink = if sum > room { room / sum } else { 1.0 };
+            let free = (room - sum).max(0.0);
+            let mut between = gap;
+            let justify = if flex {
+                style.justify
+            } else if style.align == Align::Center {
+                Justify::Center
+            } else {
+                Justify::Start
+            };
+            let mut x = match justify {
+                Justify::Center => free / 2.0,
+                Justify::End => free,
+                Justify::Start => 0.0,
+                Justify::Between => {
+                    if count > 1 {
+                        between += free / (count - 1) as f32;
+                    }
+                    0.0
+                }
+            };
+            let mut height = 0.0f32;
+            for (id, width) in line {
+                let width = width * shrink;
+                let left = if style.rtl {
+                    target.content.x + available - x - width
+                } else {
+                    target.content.x + x
+                };
+                x += width + between;
+                let laid = match self.style(id) {
+                    Some(s) => {
+                        let top = *cursor + resolve(s.margin.top, available);
+                        self.block(id, s, left, top, width, true, depth + 1)
+                    }
+                    None => {
+                        let mut text = LayoutBox {
+                            node: id,
+                            content: Rect {
+                                x: left,
+                                y: *cursor,
+                                width,
+                                height: 0.0,
+                            },
+                            padding: Sides::default(),
+                            border: Sides::default(),
+                            margin: Sides::default(),
+                            children: Vec::new(),
+                            text: Vec::new(),
+                        };
+                        let mut inline = Inline::default();
+                        self.collect(id, style, &mut inline, depth + 1);
+                        let mut end = *cursor;
+                        self.flush(&mut inline, &mut text, &mut end, &mut 0.0, style);
+                        text.content.height = end - *cursor;
+                        text
+                    }
+                };
+                let r = laid.border_box();
+                height = height.max(r.y + r.height + laid.margin.bottom - *cursor);
+                target.children.push(laid);
+            }
+            *cursor += height;
+        }
     }
 }
