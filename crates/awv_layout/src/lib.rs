@@ -181,6 +181,14 @@ enum Item<'a> {
         space: f32,
         height: f32,
         style: &'a ComputedStyle,
+        /// The width is given, not measured (an image).
+        fixed: bool,
+    },
+    Image {
+        node: NodeId,
+        style: &'a ComputedStyle,
+        size: (f32, f32),
+        space: f32,
     },
     Break(f32),
 }
@@ -280,6 +288,9 @@ impl<'a> Engine<'a> {
         let mut cursor = result.content.y;
         let mut previous_margin = 0.0;
         let mut inline = Inline::default();
+        if self.doc.tag_name(node) == Some("img") {
+            self.collect(node, style, &mut inline, depth);
+        }
         // Flex items, or a run of inline-blocks, waiting to be placed in a row.
         let flex = style.display == Display::Flex;
         let mut row = Vec::new();
@@ -371,6 +382,7 @@ impl<'a> Engine<'a> {
                             space,
                             height: line_height(parent),
                             style: parent,
+                            fixed: false,
                         });
                     }
                     rest = &trimmed[end..];
@@ -379,6 +391,23 @@ impl<'a> Engine<'a> {
             Some(NodeData::Element { name, .. }) => {
                 let Some(style) = self.style(id) else { return };
                 if style.display == Display::None || depth >= MAX_DEPTH {
+                    return;
+                }
+                if name == "img" {
+                    let size = self.image_size(id);
+                    if size.0 > 0.0 && size.1 > 0.0 {
+                        let space = if std::mem::take(&mut inline.pending_space) {
+                            self.measurer.width(" ", parent)
+                        } else {
+                            0.0
+                        };
+                        inline.items.push(Item::Image {
+                            node: id,
+                            style,
+                            size,
+                            space,
+                        });
+                    }
                     return;
                 }
                 if name == "br" {
@@ -411,7 +440,49 @@ impl<'a> Engine<'a> {
         let mut line: Vec<Item<'a>> = Vec::new();
         let mut used = 0.0f32;
         for item in items {
+            let item = match item {
+                Item::Image {
+                    node,
+                    style,
+                    size,
+                    space,
+                } => {
+                    // A block image's percentage already sized its own box.
+                    let css = match style.width {
+                        Length::Percent(_) if node == target.node => Length::Px(available),
+                        other => other,
+                    };
+                    let (mut w, mut h) = size;
+                    match (css, style.height) {
+                        (Length::Auto, Length::Px(height)) => (w, h) = (w * height / h, height),
+                        (Length::Auto, _) => {}
+                        (width, height) => {
+                            let width = resolve(width, available).max(0.0);
+                            h = match height {
+                                Length::Px(v) => v,
+                                _ => h * width / w,
+                            };
+                            w = width;
+                        }
+                    }
+                    // Images never overflow their container.
+                    if w > available && w > 0.0 {
+                        (w, h) = (available, h * available / w);
+                    }
+                    Item::Word {
+                        node,
+                        text: String::new(),
+                        width: w,
+                        space,
+                        height: h,
+                        style,
+                        fixed: true,
+                    }
+                }
+                other => other,
+            };
             match item {
+                Item::Image { .. } => {}
                 Item::Break(height) => {
                     if line.is_empty() {
                         *cursor += height;
@@ -461,7 +532,8 @@ impl<'a> Engine<'a> {
                 space,
                 height: h,
                 style,
-                ..
+                width,
+                fixed,
             } = item
             else {
                 continue;
@@ -470,11 +542,12 @@ impl<'a> Engine<'a> {
             if !joined.is_empty() && *space > 0.0 {
                 let start = joined.len();
                 joined.push(' ');
-                parts.push((start..joined.len(), None, *space));
+                parts.push((start..joined.len(), None, *space, 0.0));
             }
             let start = joined.len();
-            joined.push_str(text);
-            parts.push((start..joined.len(), Some((*node, *style)), 0.0));
+            joined.push_str(if *fixed { "\u{FFFC}" } else { text });
+            let given = fixed.then_some(*width);
+            parts.push((start..joined.len(), Some((*node, *style, given)), 0.0, *h));
         }
         let level = if rtl { Level::rtl() } else { Level::ltr() };
         let info = BidiInfo::new(&joined, Some(level));
@@ -486,17 +559,20 @@ impl<'a> Engine<'a> {
             for run in runs {
                 let run_rtl = levels[run.start].is_rtl();
                 let mut inside = Vec::new();
-                for (range, word, space) in &parts {
+                for (range, word, space, own) in &parts {
                     let start = range.start.max(run.start);
                     let end = range.end.min(run.end);
                     if start >= end {
                         continue;
                     }
                     match word {
-                        Some((node, style)) => {
+                        Some((node, _, Some(width))) => {
+                            inside.push((Some((*node, String::new(), Some(*own))), *width));
+                        }
+                        Some((node, style, None)) => {
                             let text = joined[start..end].to_string();
                             let width = self.measurer.width(&text, style);
-                            inside.push((Some((*node, text)), width));
+                            inside.push((Some((*node, text, None)), width));
                         }
                         None => inside.push((None, *space)),
                     }
@@ -520,7 +596,7 @@ impl<'a> Engine<'a> {
                 Align::Start => 0.0,
             };
         for (word, width, piece_rtl) in pieces {
-            if let Some((node, text)) = word {
+            if let Some((node, text, own)) = word {
                 target.text.push(Fragment {
                     node,
                     text,
@@ -528,7 +604,7 @@ impl<'a> Engine<'a> {
                         x,
                         y: *cursor,
                         width,
-                        height,
+                        height: own.unwrap_or(height),
                     },
                     rtl: piece_rtl,
                 });
@@ -558,6 +634,9 @@ impl<'a> Engine<'a> {
             + resolve(style.margin.right, base);
         if style.width != Length::Auto {
             return resolve(style.width, base) + extra;
+        }
+        if self.doc.tag_name(id) == Some("img") {
+            return self.image_size(id).0 + extra;
         }
         let row = style.display == Display::Flex && !style.column;
         let (mut widest, mut run) = (0.0f32, 0.0f32);
@@ -683,6 +762,28 @@ impl<'a> Engine<'a> {
                 target.children.push(laid);
             }
             *cursor += height;
+        }
+    }
+
+    /// Size from the `width`/`height` attributes, completed by the natural
+    /// size in `data-w`/`data-h`. Zero when unknown.
+    fn image_size(&self, id: NodeId) -> (f32, f32) {
+        let number = |name| {
+            self.doc
+                .attribute(id, name)
+                .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0)
+        };
+        let natural = (
+            number("data-w").unwrap_or(0.0),
+            number("data-h").unwrap_or(0.0),
+        );
+        let ratio = (natural.0 > 0.0 && natural.1 > 0.0).then(|| natural.1 / natural.0);
+        match (number("width"), number("height")) {
+            (Some(w), Some(h)) => (w, h),
+            (Some(w), None) => (w, w * ratio.unwrap_or(1.0)),
+            (None, Some(h)) => (h / ratio.unwrap_or(1.0), h),
+            (None, None) => natural,
         }
     }
 }

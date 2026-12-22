@@ -31,8 +31,22 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
-/// Fetches `address`, reading at most `limit` bytes of the body.
+/// Fetches `address` as text, reading at most `limit` bytes of the body.
 pub fn fetch(address: &str, limit: u64) -> Result<Response, String> {
+    let (mut response, bytes, charset) = request(address, limit)?;
+    response.body = decode(&bytes, charset.as_deref());
+    Ok(response)
+}
+
+/// Fetches raw bytes, returning the status with them.
+pub fn fetch_bytes(address: &str, limit: u64) -> Result<(u16, Vec<u8>), String> {
+    let (response, bytes, _) = request(address, limit)?;
+    Ok((response.status, bytes))
+}
+
+type Raw = (Response, Vec<u8>, Option<String>);
+
+fn request(address: &str, limit: u64) -> Result<Raw, String> {
     let mut url = Url::parse(address).map_err(|e| e.to_string())?;
     for _ in 0..=MAX_REDIRECTS {
         if !matches!(url.scheme(), "http" | "https") {
@@ -60,12 +74,13 @@ pub fn fetch(address: &str, limit: u64) -> Result<Response, String> {
             .take(limit)
             .read_to_end(&mut bytes)
             .map_err(|e| e.to_string())?;
-        return Ok(Response {
+        let head = Response {
             url: url.to_string(),
             status,
             content_type,
-            body: decode(&bytes, charset.as_deref()),
-        });
+            body: String::new(),
+        };
+        return Ok((head, bytes, charset));
     }
     Err("too many redirects".into())
 }

@@ -1,5 +1,7 @@
 //! Address handling, history and page loading.
 
+pub mod images;
+
 use url::Url;
 
 pub const HOME: &str = "awv:home";
@@ -157,6 +159,7 @@ fn inline_styles(base: &str, html: &str) -> String {
             let _ = doc.insert_before(style, link);
         }
     }
+    images::load(base, &doc);
     inline_scripts(base, &mut doc);
     awv_html::serialize(&doc)
 }

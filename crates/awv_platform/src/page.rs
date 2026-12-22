@@ -1,7 +1,7 @@
-use awv_browser::resolve_link;
+use awv_browser::{images, resolve_link};
 use awv_dom::Document;
 use awv_layout::{layout_with, LayoutBox, Rect, Viewport};
-use awv_render::{build_display_list, render, Canvas, Command, Fonts};
+use awv_render::{build_display_list_with, render, Canvas, Command, Fonts};
 
 const MAX_PAGE_HEIGHT: u32 = 16384;
 const MAX_TILE_HEIGHT: u32 = 2048;
@@ -57,14 +57,28 @@ impl Page {
         }
         let width = width.clamp(1, 4096);
         let fonts = Fonts::load().ok()?;
-        let doc = awv_html::parse(html).ok()?;
+        let mut doc = awv_html::parse(html).ok()?;
+        // Record each downloaded image's address and natural size for layout.
+        for id in doc.elements_by_tag_name("img") {
+            let Some(url) = images::source(&doc, id, base) else {
+                continue;
+            };
+            let Some(bitmap) = images::get(&url) else {
+                continue;
+            };
+            doc.set_attribute(id, "data-awv-img", &url).ok()?;
+            doc.set_attribute(id, "data-w", &bitmap.width.to_string()).ok()?;
+            doc.set_attribute(id, "data-h", &bitmap.height.to_string()).ok()?;
+        }
         let viewport = Viewport {
             width: width as f32 / density,
             height: min_height as f32 / density,
         };
         let styles = awv_css::style_document_for(&doc, viewport.width);
         let layout = layout_with(&doc, &styles, viewport, &fonts);
-        let list = build_display_list(&doc, &styles, &layout);
+        let list = build_display_list_with(&doc, &styles, &layout, &|id| {
+            doc.attribute(id, "data-awv-img").and_then(images::get)
+        });
         let height = ((layout.content_height * density).ceil() as u32)
             .max(min_height)
             .clamp(1, MAX_PAGE_HEIGHT);

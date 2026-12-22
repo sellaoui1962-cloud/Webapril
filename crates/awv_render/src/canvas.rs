@@ -1,4 +1,4 @@
-use crate::{Command, Fonts};
+use crate::{Bitmap, Command, Fonts};
 use awv_css::Color;
 use awv_layout::Rect;
 use std::io::Write;
@@ -112,6 +112,35 @@ impl Canvas {
         }
     }
 
+    /// Scales `bitmap` into `rect` with nearest neighbour sampling.
+    fn image(&mut self, bitmap: &Bitmap, rect: Rect) {
+        let size = bitmap.width as usize * bitmap.height as usize * 4;
+        if rect.width <= 0.0 || rect.height <= 0.0 || bitmap.rgba.len() < size || size == 0 {
+            return;
+        }
+        let x0 = (rect.x.round() as i64).max(0);
+        let y0 = (rect.y.round() as i64).max(0);
+        let x1 = ((rect.x + rect.width).round() as i64).min(i64::from(self.width));
+        let y1 = ((rect.y + rect.height).round() as i64).min(i64::from(self.height));
+        for y in y0..y1 {
+            let v = ((y as f32 + 0.5 - rect.y) / rect.height * bitmap.height as f32).max(0.0);
+            let row = (v as usize).min(bitmap.height as usize - 1);
+            for x in x0..x1 {
+                let u = ((x as f32 + 0.5 - rect.x) / rect.width * bitmap.width as f32).max(0.0);
+                let column = (u as usize).min(bitmap.width as usize - 1);
+                let i = (row * bitmap.width as usize + column) * 4;
+                let p = &bitmap.rgba[i..i + 4];
+                let color = Color {
+                    r: p[0],
+                    g: p[1],
+                    b: p[2],
+                    a: p[3],
+                };
+                self.blend(x, y, color, 255);
+            }
+        }
+    }
+
     pub fn write_png(&self, writer: impl Write) -> Result<(), png::EncodingError> {
         let mut encoder = png::Encoder::new(writer, self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
@@ -141,6 +170,7 @@ pub fn render(canvas: &mut Canvas, fonts: &Fonts, list: &[Command], scroll_y: f3
                 canvas.fill_rect(all, *color);
             }
             Command::Rect { rect, color } => canvas.fill_rect(place(*rect), *color),
+            Command::Image { rect, bitmap } => canvas.image(bitmap, place(*rect)),
             Command::Text {
                 rect,
                 text,

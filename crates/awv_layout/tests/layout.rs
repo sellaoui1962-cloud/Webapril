@@ -124,3 +124,14 @@ fn media_queries_and_centering() {
     assert_eq!(a.content.width, 800.0);
     assert!(a.text[0].rect.x > 390.0);
 }
+
+#[test]
+fn images_take_space_and_fit_their_container() {
+    let (d, l) = run("<body style='margin:0'>\
+        <div id=a><img width=100 height=50></div>\
+        <div id=b style='width:200px'><img data-w=400 data-h=100></div>");
+    let a = get(&d, &l, "a");
+    assert_eq!((a.text[0].rect.width, a.content.height), (100.0, 50.0));
+    let b = get(&d, &l, "b");
+    assert_eq!((b.text[0].rect.width, b.text[0].rect.height), (200.0, 50.0));
+}

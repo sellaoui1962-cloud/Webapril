@@ -6,5 +6,5 @@ mod display_list;
 mod font;
 
 pub use canvas::{render, Canvas};
-pub use display_list::{build_display_list, Command};
+pub use display_list::{build_display_list, build_display_list_with, Bitmap, Command};
 pub use font::Fonts;
