@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 awv_css = { path = "../awv_css" }
 awv_dom = { path = "../awv_dom" }
+unicode-bidi = "0.3"
 
 [dev-dependencies]
 awv_html = { path = "../awv_html" }

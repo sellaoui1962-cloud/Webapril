@@ -72,18 +72,30 @@ impl Canvas {
         }
     }
 
-    fn text(&mut self, fonts: &Fonts, text: &str, line: Rect, size: f32, bold: bool, color: Color) {
-        let font = fonts.face(bold);
-        let Some(m) = font.horizontal_line_metrics(size) else {
+    #[allow(clippy::too_many_arguments)]
+    fn text(
+        &mut self,
+        fonts: &Fonts,
+        text: &str,
+        line: Rect,
+        size: f32,
+        bold: bool,
+        rtl: bool,
+        color: Color,
+    ) {
+        let face = fonts.face(bold);
+        let Some(m) = face.raster.horizontal_line_metrics(size) else {
             return;
         };
         // Center the font's ascent and descent in the line box.
         let baseline = line.y + (line.height - (m.ascent - m.descent)) / 2.0 + m.ascent;
         let mut pen = line.x;
-        for c in text.chars() {
-            let (glyph, coverage) = font.rasterize(c, size);
-            let left = pen.round() as i64 + i64::from(glyph.xmin);
-            let top = baseline.round() as i64 - glyph.height as i64 - i64::from(glyph.ymin);
+        for shaped in face.shape(text, size, Some(rtl)) {
+            let (glyph, coverage) = face.raster.rasterize_indexed(shaped.id, size);
+            let left = (pen + shaped.x_offset).round() as i64 + i64::from(glyph.xmin);
+            let top = (baseline - shaped.y_offset).round() as i64
+                - glyph.height as i64
+                - i64::from(glyph.ymin);
             if glyph.width > 0 {
                 for (row, values) in coverage.chunks(glyph.width).enumerate() {
                     for (column, &value) in values.iter().enumerate() {
@@ -91,7 +103,7 @@ impl Canvas {
                     }
                 }
             }
-            pen += glyph.advance_width;
+            pen += shaped.advance;
         }
     }
 
@@ -129,6 +141,7 @@ pub fn render(canvas: &mut Canvas, fonts: &Fonts, list: &[Command], scroll_y: f3
                 text,
                 size,
                 bold,
+                rtl,
                 color,
             } => {
                 let line = place(*rect);
@@ -136,7 +149,7 @@ pub fn render(canvas: &mut Canvas, fonts: &Fonts, list: &[Command], scroll_y: f3
                 // The size cap bounds glyph bitmap memory for hostile input.
                 if visible {
                     let size = (size * scale).min(512.0);
-                    canvas.text(fonts, text, line, size, *bold, *color);
+                    canvas.text(fonts, text, line, size, *bold, *rtl, *color);
                 }
             }
         }

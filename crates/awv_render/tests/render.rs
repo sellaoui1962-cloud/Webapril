@@ -62,3 +62,14 @@ fn blends_clips_and_encodes() {
     canvas.write_png(&mut bytes).unwrap();
     assert!(bytes.starts_with(b"\x89PNG"));
 }
+
+#[test]
+fn arabic_letters_are_joined() {
+    use awv_layout::TextMeasurer;
+    let fonts = Fonts::load().unwrap();
+    let doc = awv_html::parse("<p id=a>x</p>").unwrap();
+    let styles = awv_css::style_document(&doc);
+    let (_, style) = styles.iter().next().unwrap();
+    // Initial and medial forms of beh are much narrower than the isolated form.
+    assert!(fonts.width("ببب", style) < fonts.width("ب", style) * 2.5);
+}

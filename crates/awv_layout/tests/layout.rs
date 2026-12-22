@@ -77,3 +77,25 @@ fn deep_documents_do_not_overflow() {
     let (_, l) = run(&"<div>".repeat(2000));
     assert!(l.root.is_some());
 }
+
+#[test]
+fn right_to_left_line_starts_at_the_right() {
+    let (d, l) = run("<div id=a dir=rtl style='font-size:10px'>مرحبا بكم</div>");
+    let a = get(&d, &l, "a");
+    assert_eq!(a.text[0].text, "بكم");
+    assert_eq!(a.text[1].text, "مرحبا");
+    assert!(a.text[0].rtl && a.text[1].rtl);
+    let right = a.text[1].rect.x + a.text[1].rect.width;
+    assert_eq!(right, a.content.x + a.content.width);
+}
+
+#[test]
+fn arabic_inside_left_to_right_text_is_reordered() {
+    let (d, l) = run("<div id=a>a مرحبا بكم b</div>");
+    let words: Vec<&str> = get(&d, &l, "a")
+        .text
+        .iter()
+        .map(|f| f.text.as_str())
+        .collect();
+    assert_eq!(words, ["a", "بكم", "مرحبا", "b"]);
+}

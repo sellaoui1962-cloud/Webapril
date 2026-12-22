@@ -4,6 +4,7 @@
 use awv_css::{Border, BorderStyle, ComputedStyle, Display, Length, LineHeight, StyleTree};
 use awv_dom::{Document, NodeData, NodeId};
 use std::collections::HashMap;
+use unicode_bidi::{BidiInfo, Level};
 
 /// Deeper content is not laid out, which bounds recursion.
 const MAX_DEPTH: usize = 256;
@@ -24,12 +25,14 @@ pub struct Sides {
     pub left: f32,
 }
 
-/// A run of text placed on a line. One per word.
+/// A directional piece of a word placed on a line, in visual order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fragment {
     pub node: NodeId,
+    /// In logical (reading) order, even when `rtl` is set.
     pub text: String,
     pub rect: Rect,
+    pub rtl: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -168,20 +171,21 @@ fn line_height(style: &ComputedStyle) -> f32 {
     }
 }
 
-enum Item {
+enum Item<'a> {
     Word {
         node: NodeId,
         text: String,
         width: f32,
         space: f32,
         height: f32,
+        style: &'a ComputedStyle,
     },
     Break(f32),
 }
 
 #[derive(Default)]
-struct Inline {
-    items: Vec<Item>,
+struct Inline<'a> {
+    items: Vec<Item<'a>>,
     pending_space: bool,
 }
 
@@ -208,7 +212,7 @@ impl<'a> Engine<'a> {
     fn block(
         &self,
         node: NodeId,
-        style: &ComputedStyle,
+        style: &'a ComputedStyle,
         left: f32,
         top: f32,
         available: f32,
@@ -248,6 +252,8 @@ impl<'a> Engine<'a> {
                     margin.left = free;
                 } else if auto_right {
                     margin.right = free;
+                } else if style.rtl {
+                    margin.left += free;
                 }
                 width
             }
@@ -274,7 +280,7 @@ impl<'a> Engine<'a> {
                 match self.style(child) {
                     Some(s) if s.display == Display::None => {}
                     Some(s) if self.is_block(child) => {
-                        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin);
+                        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style.rtl);
                         let gap = collapse(previous_margin, resolve(s.margin.top, width));
                         let x = result.content.x;
                         let laid = self.block(child, s, x, cursor + gap, width, depth + 1);
@@ -287,7 +293,7 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin);
+        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style.rtl);
         result.content.height = match style.height {
             Length::Px(h) => h,
             // Percentage heights are not supported and behave as auto.
@@ -297,7 +303,13 @@ impl<'a> Engine<'a> {
     }
 
     /// Gathers the words of an inline subtree.
-    fn collect(&self, id: NodeId, parent: &ComputedStyle, inline: &mut Inline, depth: usize) {
+    fn collect(
+        &self,
+        id: NodeId,
+        parent: &'a ComputedStyle,
+        inline: &mut Inline<'a>,
+        depth: usize,
+    ) {
         match self.doc.node(id).map(|n| n.data()) {
             Some(NodeData::Text(text)) => {
                 let space = self.measurer.width(" ", parent);
@@ -321,6 +333,7 @@ impl<'a> Engine<'a> {
                             width: self.measurer.width(word, parent),
                             space,
                             height: line_height(parent),
+                            style: parent,
                         });
                     }
                     rest = &trimmed[end..];
@@ -346,55 +359,133 @@ impl<'a> Engine<'a> {
     /// Breaks the gathered words into lines inside `target`.
     fn flush(
         &self,
-        inline: &mut Inline,
+        inline: &mut Inline<'a>,
         target: &mut LayoutBox,
         cursor: &mut f32,
         previous_margin: &mut f32,
+        rtl: bool,
     ) {
         let items = std::mem::take(inline).items;
         if items.is_empty() {
             return;
         }
         *cursor += std::mem::take(previous_margin);
-        let left = target.content.x;
-        let right = left + target.content.width;
-        let mut x = left;
-        let mut line = 0.0f32;
+        let available = target.content.width;
+        let mut line: Vec<Item<'a>> = Vec::new();
+        let mut used = 0.0f32;
         for item in items {
             match item {
                 Item::Break(height) => {
-                    *cursor += if line > 0.0 { line } else { height };
-                    x = left;
-                    line = 0.0;
-                }
-                Item::Word {
-                    node,
-                    text,
-                    width,
-                    space,
-                    height,
-                } => {
-                    let mut start = if x > left { x + space } else { x };
-                    if x > left && start + width > right {
-                        *cursor += line;
-                        start = left;
-                        line = 0.0;
+                    if line.is_empty() {
+                        *cursor += height;
+                    } else {
+                        self.place_line(&line, target, cursor, rtl);
+                        line.clear();
+                        used = 0.0;
                     }
-                    target.text.push(Fragment {
-                        node,
-                        text,
-                        rect: Rect {
-                            x: start,
-                            y: *cursor,
-                            width,
-                            height,
-                        },
-                    });
-                    x = start + width;
-                    line = line.max(height);
+                }
+                Item::Word { width, space, .. } => {
+                    if !line.is_empty() && used + space + width > available {
+                        self.place_line(&line, target, cursor, rtl);
+                        line.clear();
+                        used = 0.0;
+                    }
+                    used += if line.is_empty() {
+                        width
+                    } else {
+                        space + width
+                    };
+                    line.push(item);
                 }
             }
         }
-        *cursor += line;
+        if !line.is_empty() {
+            self.place_line(&line, target, cursor, rtl);
+        }
+    }
+
+    /// Reorders one line with the Unicode bidirectional algorithm and places it.
+    fn place_line(&self, line: &[Item<'a>], target: &mut LayoutBox, cursor: &mut f32, rtl: bool) {
+        // The line as one logical string, remembering where each part came from.
+        let mut joined = String::new();
+        let mut parts = Vec::new();
+        let mut height = 0.0f32;
+        for item in line {
+            let Item::Word {
+                node,
+                text,
+                space,
+                height: h,
+                style,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            height = height.max(*h);
+            if !joined.is_empty() && *space > 0.0 {
+                let start = joined.len();
+                joined.push(' ');
+                parts.push((start..joined.len(), None, *space));
+            }
+            let start = joined.len();
+            joined.push_str(text);
+            parts.push((start..joined.len(), Some((*node, *style)), 0.0));
+        }
+        let level = if rtl { Level::rtl() } else { Level::ltr() };
+        let info = BidiInfo::new(&joined, Some(level));
+        // Pieces in visual order; `None` is a space of the given width.
+        let mut pieces = Vec::new();
+        let mut total = 0.0f32;
+        for paragraph in &info.paragraphs {
+            let (levels, runs) = info.visual_runs(paragraph, paragraph.range.clone());
+            for run in runs {
+                let run_rtl = levels[run.start].is_rtl();
+                let mut inside = Vec::new();
+                for (range, word, space) in &parts {
+                    let start = range.start.max(run.start);
+                    let end = range.end.min(run.end);
+                    if start >= end {
+                        continue;
+                    }
+                    match word {
+                        Some((node, style)) => {
+                            let text = joined[start..end].to_string();
+                            let width = self.measurer.width(&text, style);
+                            inside.push((Some((*node, text)), width));
+                        }
+                        None => inside.push((None, *space)),
+                    }
+                }
+                if run_rtl {
+                    inside.reverse();
+                }
+                for (word, width) in inside {
+                    total += width;
+                    pieces.push((word, width, run_rtl));
+                }
+            }
+        }
+        let mut x = target.content.x;
+        if rtl {
+            x += target.content.width - total;
+        }
+        for (word, width, piece_rtl) in pieces {
+            if let Some((node, text)) = word {
+                target.text.push(Fragment {
+                    node,
+                    text,
+                    rect: Rect {
+                        x,
+                        y: *cursor,
+                        width,
+                        height,
+                    },
+                    rtl: piece_rtl,
+                });
+            }
+            x += width;
+        }
+        *cursor += height;
     }
 }

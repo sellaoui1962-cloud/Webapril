@@ -13,6 +13,7 @@ awv_dom = { path = "../awv_dom" }
 awv_layout = { path = "../awv_layout" }
 fontdue = "0.9"
 png = "0.17"
+rustybuzz = "0.20"
 
 [dev-dependencies]
 awv_html = { path = "../awv_html" }

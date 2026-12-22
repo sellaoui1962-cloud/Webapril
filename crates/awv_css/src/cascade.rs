@@ -41,6 +41,8 @@ pub struct ComputedStyle {
     pub font_family: Vec<String>,
     pub font_weight: u16,
     pub italic: bool,
+    /// Base direction is right to left.
+    pub rtl: bool,
     pub line_height: LineHeight,
     pub width: Length,
     pub height: Length,
@@ -59,6 +61,7 @@ impl ComputedStyle {
             font_family: vec!["serif".to_string()],
             font_weight: 400,
             italic: false,
+            rtl: false,
             line_height: LineHeight::Normal,
             width: Length::Auto,
             height: Length::Auto,
@@ -76,6 +79,7 @@ impl ComputedStyle {
             font_family: parent.font_family.clone(),
             font_weight: parent.font_weight,
             italic: parent.italic,
+            rtl: parent.rtl,
             line_height: parent.line_height,
             ..Self::initial()
         }
@@ -166,6 +170,12 @@ fn compute(
     matched.sort_by_key(|(key, _)| *key);
 
     let mut style = ComputedStyle::inherit_from(parent);
+    // The `dir` attribute applies first, so CSS `direction` can override it.
+    match doc.attribute(id, "dir") {
+        Some(v) if v.eq_ignore_ascii_case("rtl") => style.rtl = true,
+        Some(v) if v.eq_ignore_ascii_case("ltr") => style.rtl = false,
+        _ => {}
+    }
     let rem = root_size.unwrap_or(16.0);
     // font-size goes first because `em` in other properties depends on it.
     for (_, d) in matched.iter().filter(|(_, d)| d.name == "font-size") {
@@ -222,6 +232,11 @@ fn apply(style: &mut ComputedStyle, parent: &ComputedStyle, d: &Declaration, rem
             Some("inline") => style.display = Display::Inline,
             Some("inline-block") => style.display = Display::InlineBlock,
             Some("none") => style.display = Display::None,
+            _ => {}
+        },
+        "direction" => match word {
+            Some("rtl") => style.rtl = true,
+            Some("ltr") => style.rtl = false,
             _ => {}
         },
         "color" => {
@@ -412,7 +427,7 @@ fn border(value: &[Token], em: f32, rem: f32) -> Option<Border> {
 fn reset(style: &mut ComputedStyle, parent: &ComputedStyle, name: &str, global: &str) {
     let inherited = matches!(
         name,
-        "color" | "font-family" | "font-weight" | "font-style" | "line-height"
+        "color" | "direction" | "font-family" | "font-weight" | "font-style" | "line-height"
     );
     let from = if global == "inherit" || (global == "unset" && inherited) {
         parent.clone()
@@ -422,6 +437,7 @@ fn reset(style: &mut ComputedStyle, parent: &ComputedStyle, name: &str, global: 
     match name {
         "display" => style.display = from.display,
         "color" => style.color = from.color,
+        "direction" => style.rtl = from.rtl,
         "background" | "background-color" => style.background_color = from.background_color,
         "font-family" => style.font_family = from.font_family,
         "font-weight" => style.font_weight = from.font_weight,

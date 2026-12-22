@@ -17,6 +17,7 @@ pub enum Command {
         text: String,
         size: f32,
         bold: bool,
+        rtl: bool,
         color: Color,
     },
 }
@@ -92,6 +93,7 @@ fn paint(doc: &Document, styles: &Styles, b: &LayoutBox, out: &mut Vec<Command>)
                 text: fragment.text.clone(),
                 size: style.font_size,
                 bold: style.font_weight >= 600,
+                rtl: fragment.rtl,
                 color: style.color,
             });
         }

@@ -15,6 +15,11 @@ const PAGE: &str = r#"<!DOCTYPE html>
   .tag { color: #d1495b }
 </style>
 <div class="bar"><h1>Hello April</h1></div>
+<div class="card" dir="rtl">
+  <h2>مرحبًا بالعربية</h2>
+  <p>هذا النص رسمه <b>April Web View</b> بحروف متصلة ومن اليمين إلى اليسار
+  (الإصدار 0.5.0). <span class="tag">لا يستعمل Chromium ولا WebKit.</span></p>
+</div>
 <div class="card">
   <h2>Independent Rust Web Engine</h2>
   <p>This image was produced by <b>April Web View</b>: its own HTML parser,
@@ -22,7 +27,7 @@ const PAGE: &str = r#"<!DOCTYPE html>
   no Gecko.</span></p>
 </div>
 <div class="card">
-  <h2>Version 0.4.0</h2>
+  <h2>Version 0.5.0</h2>
   <p>Text wraps to the width of the screen, boxes have borders and padding,
   and colors come from CSS.</p>
 </div>"#;
