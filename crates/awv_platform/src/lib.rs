@@ -2,7 +2,9 @@
 //! items are the `#[no_mangle]` JNI exports, whose names Kotlin looks up.
 
 mod page;
+mod session;
 pub use page::Page;
+pub use session::Session;
 
 use jni::objects::{JObject, JString};
 use jni::sys::{jbyteArray, jfloat, jint, jstring};
@@ -14,7 +16,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 thread_local! {
     /// The open page. Kotlin calls only from the UI thread.
-    static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
+    static PAGE: RefCell<Option<Session>> = const { RefCell::new(None) };
 }
 
 /// Returns the page height in device pixels, or -1 on failure.
@@ -35,8 +37,8 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_open<'l>(
     let base = text(&mut env, &base);
     // A panic must not unwind into Java.
     catch_unwind(|| {
-        let page = Page::open(&html, &base, width.max(1) as u32, min_height.max(0) as u32, density);
-        let height = page.as_ref().map_or(-1, |p| p.height() as jint);
+        let page = Session::open(&html, &base, width.max(1) as u32, min_height.max(0) as u32, density);
+        let height = page.as_ref().map_or(-1, |p| p.page().height() as jint);
         PAGE.with(|slot| *slot.borrow_mut() = page);
         height
     })
@@ -55,7 +57,7 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_tile<'l>(
         PAGE.with(|slot| {
             slot.borrow()
                 .as_ref()
-                .and_then(|p| p.tile(top.max(0) as u32, height.max(0) as u32))
+                .and_then(|p| p.page().tile(top.max(0) as u32, height.max(0) as u32))
         })
     }))
     .ok()
@@ -142,16 +144,52 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_flags<'l>(
     jint::from(h.can_back()) | (jint::from(h.can_forward()) << 1)
 }
 
+/// Runs `action` on the open page; panics in scripts do not reach Java.
+fn with_session(action: impl FnOnce(&mut Session) -> Option<String>) -> Option<String> {
+    catch_unwind(AssertUnwindSafe(|| {
+        PAGE.with(|slot| slot.borrow_mut().as_mut().and_then(action))
+    }))
+    .ok()
+    .flatten()
+}
+
 #[no_mangle]
-pub extern "system" fn Java_org_aprilwebview_demo_Native_linkAt<'l>(
+pub extern "system" fn Java_org_aprilwebview_demo_Native_tap<'l>(
     mut env: JNIEnv<'l>,
     _this: JObject<'l>,
     x: jfloat,
     y: jfloat,
 ) -> jstring {
-    let link = PAGE.with(|slot| {
-        let page = slot.borrow();
-        page.as_ref().and_then(|p| p.link_at(x, y)).map(str::to_string)
-    });
-    java(&mut env, link)
+    let result = with_session(|s| Some(s.tap(x, y)));
+    java(&mut env, result)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_input<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    id: jint,
+    value: JString<'l>,
+) -> jstring {
+    let value = text(&mut env, &value);
+    let result = with_session(|s| Some(s.input(id.max(0) as u32, &value)));
+    java(&mut env, result)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_pending<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+) -> jstring {
+    let result = with_session(|s| Some(s.pending()));
+    java(&mut env, result)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_alertText<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+) -> jstring {
+    let result = with_session(Session::take_alert);
+    java(&mut env, result)
 }

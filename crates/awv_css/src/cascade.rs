@@ -20,6 +20,9 @@ address, fieldset { display: block }
 svg, select, textarea, [hidden] { display: none }
 a { color: #0b57d0 }
 center { text-align: center }
+button, awv-button, awv-field { display: inline-block; border: 1px solid #888; padding: 6px 10px; color: #222 }
+button, awv-button { background: #e8e8ee }
+awv-field { background: white }
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

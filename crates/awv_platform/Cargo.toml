@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 awv_browser = { path = "../awv_browser" }
 awv_dom = { path = "../awv_dom" }
 awv_css = { path = "../awv_css" }
+awv_js = { path = "../awv_js" }
 awv_html = { path = "../awv_html" }
 awv_layout = { path = "../awv_layout" }
 awv_render = { path = "../awv_render" }

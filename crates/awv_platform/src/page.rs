@@ -14,6 +14,24 @@ pub struct Page {
     width: u32,
     height: u32,
     links: Vec<(Rect, String)>,
+    targets: Vec<(Rect, u32)>,
+}
+
+/// Areas of scriptable elements, outer ones first.
+fn collect_targets(doc: &Document, b: &LayoutBox, out: &mut Vec<(Rect, u32)>) {
+    let id_of = |n| doc.attribute(n, "data-awv").and_then(|v| v.parse::<u32>().ok());
+    if let Some(id) = id_of(b.node) {
+        out.push((b.border_box(), id));
+    }
+    for fragment in &b.text {
+        let id = std::iter::successors(doc.parent(fragment.node), |&n| doc.parent(n)).find_map(id_of);
+        if let Some(id) = id {
+            out.push((fragment.rect, id));
+        }
+    }
+    for child in &b.children {
+        collect_targets(doc, child, out);
+    }
 }
 
 /// Records the area of every word that sits inside an `<a href>`.
@@ -51,11 +69,14 @@ impl Page {
             .max(min_height)
             .clamp(1, MAX_PAGE_HEIGHT);
         let mut links = Vec::new();
+        let mut targets = Vec::new();
         if let Some(root) = &layout.root {
+            collect_targets(&doc, root, &mut targets);
             collect_links(&doc, root, base, &mut links);
         }
         Some(Page {
             links,
+            targets,
             fonts,
             list,
             scale: density,
@@ -66,6 +87,16 @@ impl Page {
 
     pub fn height(&self) -> u32 {
         self.height
+    }
+
+    /// The innermost scriptable element under a point in device pixels.
+    pub fn target_at(&self, x: f32, y: f32) -> Option<u32> {
+        let (x, y) = (x / self.scale, y / self.scale);
+        self.targets
+            .iter()
+            .rev()
+            .find(|(r, _)| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+            .map(|&(_, id)| id)
     }
 
     /// The link under a point given in device pixels.

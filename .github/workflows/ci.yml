@@ -1,5 +1,7 @@
 name: CI
 on: [push, pull_request]
+env:
+  RUST_MIN_STACK: "16777216"
 jobs:
   check:
     runs-on: ubuntu-latest

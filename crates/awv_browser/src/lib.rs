@@ -7,6 +7,8 @@ const SEARCH: &str = "https://html.duckduckgo.com/html/";
 const PAGE_LIMIT: u64 = 4 * 1024 * 1024;
 const SHEET_LIMIT: u64 = 512 * 1024;
 const MAX_SHEETS: usize = 6;
+const SCRIPT_LIMIT: u64 = 512 * 1024;
+const MAX_SCRIPTS: usize = 8;
 
 /// Turns address bar text into a URL, or into a search for it.
 pub fn resolve_input(input: &str) -> String {
@@ -155,5 +157,31 @@ fn inline_styles(base: &str, html: &str) -> String {
             let _ = doc.insert_before(style, link);
         }
     }
+    inline_scripts(base, &mut doc);
     awv_html::serialize(&doc)
+}
+
+/// Places external classic scripts inside their `<script>` elements.
+fn inline_scripts(base: &str, doc: &mut awv_dom::Document) {
+    let scripts: Vec<_> = doc
+        .elements_by_tag_name("script")
+        .into_iter()
+        .filter(|&id| doc.attribute(id, "src").is_some())
+        .take(MAX_SCRIPTS)
+        .collect();
+    for script in scripts {
+        let Some(url) = doc.attribute(script, "src").and_then(|h| resolve_link(base, h)) else {
+            continue;
+        };
+        if base.starts_with("https:") && !url.starts_with("https:") {
+            continue;
+        }
+        let Ok(file) = awv_network::fetch(&url, SCRIPT_LIMIT) else {
+            continue;
+        };
+        if file.status == 200 {
+            let code = file.body.replace("</", "<\\/");
+            let _ = doc.append_text(script, &code);
+        }
+    }
 }

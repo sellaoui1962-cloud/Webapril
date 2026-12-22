@@ -1,6 +1,9 @@
 package org.aprilwebview.demo
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.widget.EditText
+import android.widget.Toast
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -42,7 +45,10 @@ object Native {
     external fun step(direction: Int): String?
     external fun redirected(url: String)
     external fun flags(): Int
-    external fun linkAt(x: Float, y: Float): String?
+    external fun tap(x: Float, y: Float): String?
+    external fun input(id: Int, value: String): String?
+    external fun pending(): String?
+    external fun alertText(): String?
 }
 
 private const val TILE = 1024
@@ -59,10 +65,34 @@ class PageView(context: Context, private val onLink: (String) -> Unit) : View(co
     private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            Native.linkAt(e.x, e.y)?.let(onLink)
+            handle(Native.tap(e.x, e.y))
             return true
         }
     })
+
+    /** Acts on a result from the engine: navigate, edit a field or repaint. */
+    private fun handle(result: String?) {
+        Native.alertText()?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        if (result.isNullOrEmpty()) return
+        val rest = result.substring(1)
+        when (result[0]) {
+            'N' -> onLink(rest)
+            'R' -> {
+                paint(rest.toIntOrNull() ?: 0)
+                requestLayout()
+                invalidate()
+            }
+            'I' -> {
+                val id = rest.substringBefore('\n').toIntOrNull() ?: return
+                val field = EditText(context).apply { setText(rest.substringAfter('\n')) }
+                AlertDialog.Builder(context)
+                    .setView(field)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> handle(Native.input(id, field.text.toString())) }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent) = taps.onTouchEvent(event)
@@ -85,9 +115,16 @@ class PageView(context: Context, private val onLink: (String) -> Unit) : View(co
 
     private fun load(width: Int, minHeight: Int) {
         renderedWidth = width
-        tiles.clear()
         val density = resources.displayMetrics.density
-        pageHeight = Native.open(html, base, width, minHeight, density).coerceAtLeast(0)
+        paint(Native.open(html, base, width, minHeight, density))
+        // Scripts may have asked to leave the page while loading.
+        post { handle(Native.pending()) }
+    }
+
+    private fun paint(newHeight: Int) {
+        tiles.clear()
+        pageHeight = newHeight.coerceAtLeast(0)
+        val width = renderedWidth
         for (top in 0 until pageHeight step TILE) {
             val height = minOf(TILE, pageHeight - top)
             val pixels = Native.tile(top, height) ?: break
