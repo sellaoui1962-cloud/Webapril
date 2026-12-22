@@ -15,6 +15,10 @@ h3 { font-size: 1.17em; margin: 1em 0 }
 h1, h2, h3, h4, h5, h6, b, strong { font-weight: bold }
 i, em { font-style: italic }
 ul, ol { padding-left: 40px }
+h4, h5, h6, tbody, thead, tfoot, tr, caption, figure, figcaption, details, summary, center,
+address, fieldset { display: block }
+svg, select, textarea, [hidden] { display: none }
+a { color: #0b57d0 }
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

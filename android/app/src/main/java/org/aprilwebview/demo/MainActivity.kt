@@ -1,36 +1,85 @@
 package org.aprilwebview.demo
 
-import android.app.Activity
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Bundle
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.widget.ScrollView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import java.nio.ByteBuffer
+import kotlin.concurrent.thread
 
 object Native {
     init {
         System.loadLibrary("awv_platform")
     }
 
-    external fun open(html: String, width: Int, minHeight: Int, density: Float): Int
+    external fun open(html: String, base: String, width: Int, minHeight: Int, density: Float): Int
     external fun tile(top: Int, height: Int): ByteArray?
+    external fun fetch(url: String): String?
+    external fun visit(input: String): String?
+    external fun step(direction: Int): String?
+    external fun redirected(url: String)
+    external fun flags(): Int
+    external fun linkAt(x: Float, y: Float): String?
 }
 
 private const val TILE = 1024
+private const val HOME = "awv:home"
 
-/** Shows a page painted by the Rust engine. No Android WebView is involved. */
-class PageView(context: Context, private val html: String) : View(context) {
+/** Shows a page painted by the Rust engine. */
+class PageView(context: Context, private val onLink: (String) -> Unit) : View(context) {
     private val tiles = mutableListOf<Bitmap>()
+    private var html = ""
+    private var base = HOME
     private var renderedWidth = 0
     private var pageHeight = 0
 
+    private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            Native.linkAt(e.x, e.y)?.let(onLink)
+            return true
+        }
+    })
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent) = taps.onTouchEvent(event)
+
+    fun show(newHtml: String, newBase: String) {
+        if (newHtml == html && newBase == base) return
+        html = newHtml
+        base = newBase
+        renderedWidth = 0
+        (parent as? ScrollView)?.scrollTo(0, 0)
+        requestLayout()
+        invalidate()
+    }
+
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val width = MeasureSpec.getSize(widthSpec).coerceAtMost(4096)
-        if (width > 0 && width != renderedWidth) {
-            load(width, MeasureSpec.getSize(heightSpec))
-        }
+        if (width > 0 && width != renderedWidth) load(width, MeasureSpec.getSize(heightSpec))
         setMeasuredDimension(width, resolveSize(pageHeight, heightSpec))
     }
 
@@ -38,7 +87,7 @@ class PageView(context: Context, private val html: String) : View(context) {
         renderedWidth = width
         tiles.clear()
         val density = resources.displayMetrics.density
-        pageHeight = Native.open(html, width, minHeight, density).coerceAtLeast(0)
+        pageHeight = Native.open(html, base, width, minHeight, density).coerceAtLeast(0)
         for (top in 0 until pageHeight step TILE) {
             val height = minOf(TILE, pageHeight - top)
             val pixels = Native.tile(top, height) ?: break
@@ -49,19 +98,108 @@ class PageView(context: Context, private val html: String) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        tiles.forEachIndexed { index, bitmap ->
-            canvas.drawBitmap(bitmap, 0f, (index * TILE).toFloat(), null)
-        }
+        tiles.forEachIndexed { i, bitmap -> canvas.drawBitmap(bitmap, 0f, (i * TILE).toFloat(), null) }
     }
 }
 
-class MainActivity : Activity() {
+@Composable
+fun Browser(home: String) {
+    var url by remember { mutableStateOf(HOME) }
+    var html by remember { mutableStateOf(home) }
+    var address by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var flags by remember { mutableIntStateOf(0) }
+    // Results of older or stopped requests are ignored.
+    var request by remember { mutableIntStateOf(0) }
+    val focus = LocalFocusManager.current
+    val view = LocalContext.current as ComponentActivity
+
+    fun load(target: String) {
+        val id = ++request
+        address = if (target == HOME) "" else target
+        flags = Native.flags()
+        focus.clearFocus()
+        if (target == HOME) {
+            url = HOME
+            html = home
+            loading = false
+            return
+        }
+        loading = true
+        thread {
+            val result = Native.fetch(target)
+            view.runOnUiThread {
+                if (id != request) return@runOnUiThread
+                loading = false
+                if (result != null) {
+                    val finalUrl = result.substringBefore('\n')
+                    if (finalUrl != target) Native.redirected(finalUrl)
+                    url = finalUrl
+                    html = result.substringAfter('\n')
+                    address = finalUrl
+                }
+            }
+        }
+    }
+
+    fun go(input: String) {
+        Native.visit(input)?.let { load(it) }
+    }
+    fun step(direction: Int) {
+        Native.step(direction)?.let { load(it) }
+    }
+    LaunchedEffect(Unit) { go(HOME) }
+    BackHandler(enabled = flags and 1 != 0) { step(-1) }
+
+    Scaffold(
+        topBar = {
+            Column(Modifier.padding(8.dp)) {
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("ابحث أو اكتب عنوانًا") },
+                    prefix = { if (url.startsWith("http:")) Text("غير آمن  ") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { go(address) })
+                )
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        bottomBar = {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+                TextButton({ step(-1) }, enabled = flags and 1 != 0) { Text("◀", fontSize = 22.sp) }
+                TextButton({ step(1) }, enabled = flags and 2 != 0) { Text("▶", fontSize = 22.sp) }
+                TextButton({ go(HOME) }) { Text("⌂", fontSize = 26.sp) }
+                if (loading) {
+                    TextButton({ request++; loading = false }) { Text("✕", fontSize = 22.sp) }
+                } else {
+                    TextButton({ load(url) }) { Text("↻", fontSize = 26.sp) }
+                }
+            }
+        }
+    ) { padding ->
+        AndroidView(
+            modifier = Modifier.padding(padding).fillMaxSize(),
+            factory = { context ->
+                ScrollView(context).apply {
+                    isFillViewport = true
+                    addView(PageView(context) { go(it) })
+                }
+            },
+            update = { (it.getChildAt(0) as PageView).show(html, url) }
+        )
+    }
+}
+
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val html = assets.open("index.html").bufferedReader().use { it.readText() }
-        val scroll = ScrollView(this)
-        scroll.isFillViewport = true
-        scroll.addView(PageView(this, html))
-        setContentView(scroll)
+        val home = assets.open("index.html").bufferedReader().use { it.readText() }
+        setContent {
+            val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+            MaterialTheme(colors) { Browser(home) }
+        }
     }
 }

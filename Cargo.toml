@@ -8,10 +8,12 @@ members = [
     "crates/awv_layout",
     "crates/awv_render",
     "crates/awv_platform",
+    "crates/awv_network",
+    "crates/awv_browser",
 ]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 license = "MIT"
 

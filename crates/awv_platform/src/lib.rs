@@ -5,10 +5,12 @@ mod page;
 pub use page::Page;
 
 use jni::objects::{JObject, JString};
-use jni::sys::{jbyteArray, jfloat, jint};
+use jni::sys::{jbyteArray, jfloat, jint, jstring};
 use jni::JNIEnv;
+use awv_browser::History;
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 thread_local! {
     /// The open page. Kotlin calls only from the UI thread.
@@ -21,6 +23,7 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_open<'l>(
     mut env: JNIEnv<'l>,
     _this: JObject<'l>,
     html: JString<'l>,
+    base: JString<'l>,
     width: jint,
     min_height: jint,
     density: jfloat,
@@ -29,9 +32,10 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_open<'l>(
         Ok(s) => s.into(),
         Err(_) => return -1,
     };
+    let base = text(&mut env, &base);
     // A panic must not unwind into Java.
     catch_unwind(|| {
-        let page = Page::open(&html, width.max(1) as u32, min_height.max(0) as u32, density);
+        let page = Page::open(&html, &base, width.max(1) as u32, min_height.max(0) as u32, density);
         let height = page.as_ref().map_or(-1, |p| p.height() as jint);
         PAGE.with(|slot| *slot.borrow_mut() = page);
         height
@@ -59,4 +63,95 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_tile<'l>(
     pixels
         .and_then(|p| env.byte_array_from_slice(&p).ok())
         .map_or(std::ptr::null_mut(), |array| array.into_raw())
+}
+
+static HISTORY: Mutex<History> = Mutex::new(History::new());
+
+fn history() -> MutexGuard<'static, History> {
+    HISTORY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn text(env: &mut JNIEnv, value: &JString) -> String {
+    env.get_string(value).map(String::from).unwrap_or_default()
+}
+
+fn java(env: &mut JNIEnv, value: Option<String>) -> jstring {
+    value
+        .and_then(|v| env.new_string(v).ok())
+        .map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
+
+/// Blocking download; call off the UI thread. Returns "url\nhtml".
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_fetch<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    url: JString<'l>,
+) -> jstring {
+    let url = text(&mut env, &url);
+    let result = catch_unwind(|| awv_browser::load_page(&url))
+        .ok()
+        .map(|(url, html)| format!("{url}\n{html}"));
+    java(&mut env, result)
+}
+
+/// Adds address bar input to history and returns the URL to load.
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_visit<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    input: JString<'l>,
+) -> jstring {
+    let url = awv_browser::resolve_input(&text(&mut env, &input));
+    history().visit(&url);
+    java(&mut env, Some(url))
+}
+
+/// Moves back (-1) or forward (1). Null when there is nowhere to go.
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_step<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    direction: jint,
+) -> jstring {
+    let url = if direction < 0 {
+        history().back()
+    } else {
+        history().forward()
+    };
+    java(&mut env, url)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_redirected<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    url: JString<'l>,
+) {
+    let url = text(&mut env, &url);
+    history().replace(&url);
+}
+
+/// Bit 1: can go back. Bit 2: can go forward.
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_flags<'l>(
+    _env: JNIEnv<'l>,
+    _this: JObject<'l>,
+) -> jint {
+    let h = history();
+    jint::from(h.can_back()) | (jint::from(h.can_forward()) << 1)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_linkAt<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    x: jfloat,
+    y: jfloat,
+) -> jstring {
+    let link = PAGE.with(|slot| {
+        let page = slot.borrow();
+        page.as_ref().and_then(|p| p.link_at(x, y)).map(str::to_string)
+    });
+    java(&mut env, link)
 }

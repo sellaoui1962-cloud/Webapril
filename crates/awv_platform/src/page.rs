@@ -1,4 +1,6 @@
-use awv_layout::{layout_with, Viewport};
+use awv_browser::resolve_link;
+use awv_dom::Document;
+use awv_layout::{layout_with, LayoutBox, Rect, Viewport};
 use awv_render::{build_display_list, render, Canvas, Command, Fonts};
 
 const MAX_PAGE_HEIGHT: u32 = 16384;
@@ -11,10 +13,27 @@ pub struct Page {
     scale: f32,
     width: u32,
     height: u32,
+    links: Vec<(Rect, String)>,
+}
+
+/// Records the area of every word that sits inside an `<a href>`.
+fn collect_links(doc: &Document, b: &LayoutBox, base: &str, out: &mut Vec<(Rect, String)>) {
+    for fragment in &b.text {
+        let link = std::iter::successors(doc.parent(fragment.node), |&n| doc.parent(n))
+            .find(|&n| doc.tag_name(n) == Some("a"))
+            .and_then(|n| doc.attribute(n, "href"))
+            .and_then(|href| resolve_link(base, href));
+        if let Some(url) = link {
+            out.push((fragment.rect, url));
+        }
+    }
+    for child in &b.children {
+        collect_links(doc, child, base, out);
+    }
 }
 
 impl Page {
-    pub fn open(html: &str, width: u32, min_height: u32, density: f32) -> Option<Page> {
+    pub fn open(html: &str, base: &str, width: u32, min_height: u32, density: f32) -> Option<Page> {
         if !density.is_finite() || density <= 0.0 {
             return None;
         }
@@ -31,7 +50,12 @@ impl Page {
         let height = ((layout.content_height * density).ceil() as u32)
             .max(min_height)
             .clamp(1, MAX_PAGE_HEIGHT);
+        let mut links = Vec::new();
+        if let Some(root) = &layout.root {
+            collect_links(&doc, root, base, &mut links);
+        }
         Some(Page {
+            links,
             fonts,
             list,
             scale: density,
@@ -42,6 +66,15 @@ impl Page {
 
     pub fn height(&self) -> u32 {
         self.height
+    }
+
+    /// The link under a point given in device pixels.
+    pub fn link_at(&self, x: f32, y: f32) -> Option<&str> {
+        let (x, y) = (x / self.scale, y / self.scale);
+        self.links
+            .iter()
+            .find(|(r, _)| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+            .map(|(_, url)| url.as_str())
     }
 
     pub fn tile(&self, top: u32, height: u32) -> Option<Vec<u8>> {

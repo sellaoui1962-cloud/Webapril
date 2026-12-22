@@ -24,6 +24,9 @@ jobs:
       - name: Build Rust library (ARM64, API 29)
         run: |
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android29-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
           cargo build --release --target aarch64-linux-android -p awv_platform
           mkdir -p android/app/src/main/jniLibs/arm64-v8a

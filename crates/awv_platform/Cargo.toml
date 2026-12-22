@@ -11,6 +11,8 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+awv_browser = { path = "../awv_browser" }
+awv_dom = { path = "../awv_dom" }
 awv_css = { path = "../awv_css" }
 awv_html = { path = "../awv_html" }
 awv_layout = { path = "../awv_layout" }
