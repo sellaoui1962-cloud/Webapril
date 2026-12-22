@@ -5,6 +5,7 @@
 use awv_core::AwvError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Hash)]
 pub struct NodeId(usize);
 
 #[derive(Debug, Clone, PartialEq, Eq)]

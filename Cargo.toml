@@ -1,9 +1,15 @@
 [workspace]
 resolver = "2"
-members = ["crates/awv_core", "crates/awv_dom", "crates/awv_html", "crates/awv_css"]
+members = [
+    "crates/awv_core",
+    "crates/awv_dom",
+    "crates/awv_html",
+    "crates/awv_css",
+    "crates/awv_layout",
+]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 
