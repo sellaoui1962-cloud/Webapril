@@ -1,0 +1,17 @@
+[package]
+name = "awv_browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+awv_adblock = { path = "../awv_adblock" }
+awv_dom = { path = "../awv_dom" }
+awv_html = { path = "../awv_html" }
+awv_network = { path = "../awv_network" }
+url = "2"
+awv_render = { path = "../awv_render" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

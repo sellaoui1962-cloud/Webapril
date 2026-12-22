@@ -1,0 +1,15 @@
+[package]
+name = "awv_css"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+awv_core = { path = "../awv_core" }
+awv_dom = { path = "../awv_dom" }
+
+[dev-dependencies]
+awv_html = { path = "../awv_html" }
