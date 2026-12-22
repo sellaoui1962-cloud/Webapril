@@ -10,3 +10,8 @@ jobs:
       - run: cargo check --workspace --all-targets
       - run: cargo test --workspace
       - run: cargo run -p awv_html --example basic
+      - run: cargo run --release -p awv_render --example render
+      - uses: actions/upload-artifact@v4
+        with:
+          name: awv-page
+          path: awv-page.png
