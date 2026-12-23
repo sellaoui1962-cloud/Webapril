@@ -565,7 +565,7 @@ class WebActivity : Activity() {
                     setColor(color(if (index == this@WebActivity.current) "#E9EDFF" else "#FFFFFF", if (index == this@WebActivity.current) "#20294B" else "#171D35"))
                     cornerRadius = dp(16).toFloat()
                     setStroke(dp(1), color(if (index == this@WebActivity.current) "#7775F5" else "#DCE3FF", if (index == this@WebActivity.current) "#7775F5" else "#303A69"))
-                }
+                })
             }
             val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             details.addView(TextView(this).apply {
@@ -731,7 +731,7 @@ class WebActivity : Activity() {
                 setBackground(GradientDrawable().apply {
                     setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat()
                     setStroke(dp(1), color("#DCE3FF", "#303A69"))
-                }
+                })
             }
             card.addView(TextView(this).apply {
                 text = (if (item.optBoolean("on")) "●  " else "○  ") + item.optString("name", "إضافة")
@@ -1011,7 +1011,7 @@ class WebActivity : Activity() {
                 setBackground(GradientDrawable().apply {
                     setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat()
                     setStroke(dp(1), color("#E0E6FF", "#303A69"))
-                }
+                })
             }
             val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             labels.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(color("#151B35", "#F2F4FF")); typeface = android.graphics.Typeface.DEFAULT_BOLD })
@@ -1060,7 +1060,7 @@ class WebActivity : Activity() {
         val engineLabel = TextView(this).apply {
             text = "محرك البحث: ${ENGINES[prefs.getInt("engine", 0)].first}  ·  اضغط للتغيير"
             textSize = 14f; setTextColor(color("#18203D", "#F1F3FF")); setPadding(dp(14), dp(15), dp(14), dp(15))
-            setBackground(GradientDrawable().apply { setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat() }
+            setBackground(GradientDrawable().apply { setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat() })
             setOnClickListener {
                 val next = (prefs.getInt("engine", 0) + 1) % ENGINES.size
                 prefs.edit().putInt("engine", next).apply(); text = "محرك البحث: ${ENGINES[next].first}  ·  اضغط للتغيير"
@@ -1078,7 +1078,7 @@ class WebActivity : Activity() {
         val clear = Button(this).apply {
             text = "مسح سجل التصفح وملفات الارتباط وذاكرة التخزين المؤقت"
             setTextColor(color("#FFFFFF", "#FFFFFF"))
-            setBackground(GradientDrawable().apply { setColor(color("#6552D9", "#5542D4")); cornerRadius = dp(16).toFloat() }
+            setBackground(GradientDrawable().apply { setColor(color("#6552D9", "#5542D4")); cornerRadius = dp(16).toFloat() })
             setOnClickListener {
                 AlertDialog.Builder(this@WebActivity).setTitle("مسح بيانات التصفح؟")
                     .setMessage("سيتم مسح السجل وملفات الارتباط وبيانات المواقع وذاكرة التخزين المؤقت.")

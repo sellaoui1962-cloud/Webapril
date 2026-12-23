@@ -1,4 +1,4 @@
-## 0.18.7
+## 0.18.8\n- Fix missing closing parentheses in five `setBackground(GradientDrawable().apply { ... })` calls that prevented Kotlin parsing.\n- Android versionCode 32.\n\n## 0.18.7
 - Replace ambiguous Kotlin synthetic `text` and `background` properties with explicit Android setters.
 - Android versionCode 31.
 
