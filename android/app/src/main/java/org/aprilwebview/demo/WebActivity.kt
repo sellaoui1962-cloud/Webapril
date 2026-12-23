@@ -112,19 +112,19 @@ class WebActivity : Activity() {
         val text = color("#151827", "#F3F5FF")
 
         address = EditText(this).apply {
-            hint = "ابحث أو اكتب عنوانًا"
+            hint = "ابحث أو اكتب عنواناً"
             setSingleLine()
             setSelectAllOnFocus(true)
             setTextColor(text)
-            setHintTextColor(Color.GRAY)
+            setHintTextColor(color("#7481A8", "#B8C1E5"))
             textSize = 15f
             imeOptions = EditorInfo.IME_ACTION_GO
             this.background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(color("#FFFFFF", "#171B31"), color("#E8EDFF", "#202747"))
+                intArrayOf(color("#FFFFFF", "#CC101A40"), color("#E8EDFF", "#CC151C48"))
             ).apply {
-                cornerRadius = dp(26).toFloat()
-                setStroke(dp(1), color("#C8D5FF", "#5550A8"))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), color("#9CB7FF", "#4C8BFF"))
             }
             setPadding(dp(18), dp(10), dp(18), dp(10))
             setOnEditorActionListener { _, _, _ ->
@@ -133,45 +133,114 @@ class WebActivity : Activity() {
             }
         }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
-        val mic = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            this.text = "🎤"
-            setOnClickListener { voice() }
-        }
-        top = LinearLayout(this).apply {
+
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(9), dp(10), dp(8))
-            setBackgroundColor(color("#F1F3FF", "#0C1022"))
-            addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
-            addView(mic, LinearLayout.LayoutParams(dp(48), dp(48)))
-        }
-        bottom = LinearLayout(this).apply {
-            gravity = android.view.Gravity.CENTER
-            setPadding(dp(4), dp(3), dp(4), dp(5))
-            this.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(color("#E8ECFF", "#11152A"), color("#DDE4FF", "#080B18"))).apply {
-                cornerRadii = floatArrayOf(dp(20).toFloat(),dp(20).toFloat(),dp(20).toFloat(),dp(20).toFloat(),0f,0f,0f,0f)
-                setStroke(dp(1), color("#C6D2FF", "#333D73"))
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(color("#E7EDFF", "#CC18265B"), color("#DCE5FF", "#CC101638"))).apply {
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), color("#B8C9FF", "#536DDB"))
             }
         }
+        fun headerButton(label: String, description: String, accent: Boolean = false, action: (View) -> Unit): Button {
+            val b = Button(this, null, android.R.attr.borderlessButtonStyle)
+            b.text = label
+            b.contentDescription = description
+            b.textSize = if (label.contains("Tabs")) 13f else 19f
+            b.isAllCaps = false
+            b.minWidth = 0
+            b.minimumWidth = 0
+            b.setPadding(0, 0, 0, 0)
+            b.setTextColor(if (accent) Color.parseColor("#35E4B5") else color("#3156B8", "#EAF0FF"))
+            val buttonShape = GradientDrawable().apply {
+                setColor(if (accent) color("#E5FFF8", "#123D4B") else color("#F9FAFF", "#202A62"))
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), if (accent) Color.parseColor("#27DDB1") else color("#C7D4FF", "#687EE8"))
+            }
+            b.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#557C9DFF")), buttonShape, buttonShape
+            )
+            b.setOnClickListener { action(it) }
+            header.addView(b, LinearLayout.LayoutParams(if (label.contains("Tabs")) dp(112) else dp(42), dp(40)).apply {
+                leftMargin = dp(3); rightMargin = dp(3)
+            })
+            return b
+        }
+        headerButton("☰", "القائمة") { showMenu(it) }
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        tabButton = headerButton("${tabs.size} Tabs", "التبويبات") { showTabs() }
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        headerButton("⬡", "April Shield", true) {
+            Native.command("level", ((level() + 1) % 3).toString())
+            toast("مستوى April Shield: ${listOf("متوقف", "عادي", "صارم")[level()]}")
+            web()?.reload()
+        }
+        headerButton("⋮", "المزيد") { showMenu(it) }
+
+        val mic = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "MIC"
+            contentDescription = "البحث الصوتي"
+            textSize = 10f
+            isAllCaps = true
+            setTextColor(color("#3156B8", "#D8C9FF"))
+            background = GradientDrawable().apply {
+                setColor(color("#E5E9FF", "#24245D"))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), color("#AABEFF", "#8D62FF"))
+            }
+            setOnClickListener { voice() }
+        }
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+            addView(address, LinearLayout.LayoutParams(0, dp(52), 1f))
+            addView(mic, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8); rightMargin = dp(3) })
+        }
+        top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(9), dp(10), dp(8))
+            setBackgroundColor(color("#F1F3FF", "#080D24"))
+            addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+            addView(searchRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
+        }
+
         fun button(label: String, action: (View) -> Unit): Button {
             val b = Button(this, null, android.R.attr.borderlessButtonStyle)
             b.text = label
-            b.textSize = 20f
-            b.setTextColor(color("#245FE5", "#8AA8FF"))
-            b.background = GradientDrawable().apply {
-                setColor(color("#FFFFFF", "#171D38"))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), color("#D3DCFF", "#333F7A"))
+            b.contentDescription = when (label) {
+                "‹" -> "رجوع"
+                "›" -> "تقدم"
+                "⌂" -> "الرئيسية"
+                "▢" -> "التبويبات"
+                else -> "القائمة"
             }
+            b.isAllCaps = false
+            b.minWidth = 0
+            b.minimumWidth = 0
+            b.setPadding(0, 0, 0, 0)
+            b.textSize = if (label == "⌂") 27f else 21f
+            b.setTextColor(color("#245FE5", "#DCE8FF"))
+            val dockShape = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                if (label == "⌂") intArrayOf(color("#338EFF", "#2857D9"), color("#8254F4", "#6538CB"))
+                else intArrayOf(color("#FFFFFF", "#1C2858"), color("#E7ECFF", "#111A40"))).apply {
+                cornerRadius = dp(if (label == "⌂") 27 else 21).toFloat()
+                setStroke(dp(1), if (label == "⌂") color("#A5C6FF", "#A06BFF") else color("#D3DCFF", "#5368B8"))
+            }
+            b.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#557C9DFF")), dockShape, dockShape
+            )
             b.setOnClickListener { action(it) }
             bottom.addView(b, LinearLayout.LayoutParams(0, dp(52), 1f))
             return b
         }
-        button("❮") { web()?.let { if (it.canGoBack()) it.goBack() } }
-        button("❯") { web()?.let { if (it.canGoForward()) it.goForward() } }
+        button("‹") { web()?.let { if (it.canGoBack()) it.goBack() } }
+        button("›") { web()?.let { if (it.canGoForward()) it.goForward() } }
         button("⌂") { open(START) }
-        tabButton = button("❐") { showTabs() }
+        button("▢") { showTabs() }
         button("⋮") { showMenu(it) }
 
         holder = FrameLayout(this)
@@ -236,6 +305,7 @@ class WebActivity : Activity() {
                         "history" -> showList("سجل التصفح", "history")
                         "downloads" -> startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
                         "settings" -> showSettings()
+                        "voice" -> voice()
                         "private" -> newPrivateTab()
                         "shield" -> {
                             Native.command("level", ((level() + 1) % 3).toString())
@@ -351,7 +421,7 @@ class WebActivity : Activity() {
         while (recent.size > LIVE_TABS) suspend(recent.removeAt(recent.size - 1))
         address.setText(if (tab.url == START) "" else tab.url)
         progress.visibility = View.INVISIBLE
-        tabButton.text = "❐ ${tabs.size}"
+        tabButton.text = "${tabs.size} Tabs"
     }
 
     private fun suspend(tab: Tab) {
@@ -410,34 +480,36 @@ class WebActivity : Activity() {
             "https://www.google.com/" to "Google", "https://www.youtube.com/" to "YouTube",
             "https://x.com/" to "X", "https://ar.wikipedia.org/" to "Wikipedia",
         )
+        val shieldEnabled = level() > 0
+        val shieldLabel = if (shieldEnabled) "Active" else "Paused"
         val html = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#080D25"><title>April Web View</title>
         <style>
         :root{color-scheme:${if (dark) "dark" else "light"};--bg:${hex("#F2F5FF", "#070B1B")};--panel:${hex("#FFFFFF", "#111A38")};--panel2:${hex("#E8EDFF", "#0C1430")};--line:${hex("#D0DAFF", "#344B9A")};--text:${hex("#172044", "#F2F5FF")};--muted:${hex("#7481A8", "#9AA9D8")}}
         *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html{scroll-behavior:smooth}body{margin:0;padding:14px 16px 28px;background:radial-gradient(ellipse at 10% 0%,#293b9b44,transparent 38%),radial-gradient(ellipse at 100% 50%,#4d25a522,transparent 35%),var(--bg);color:var(--text);font-family:system-ui,"Noto Sans Arabic",sans-serif;overscroll-behavior-y:contain}
         .topline{height:32px;display:flex;align-items:center;justify-content:space-between;margin:0 4px 12px;color:var(--muted);font-size:11px;letter-spacing:1.1px}.brand-mini{display:flex;align-items:center;gap:8px;font-weight:800}.mini-logo{width:24px;height:24px}
-        .hero{position:relative;overflow:hidden;margin:0 0 16px;padding:26px 16px 22px;text-align:center;border-radius:32px;background:radial-gradient(ellipse at 50% 0%,#536bff42,transparent 58%),linear-gradient(145deg,#1b2a5a,#0b1230 72%);border:1px solid #5268c5;box-shadow:0 12px 34px #101c503d,inset 0 1px 0 #ffffff22}
+        .hero{position:relative;overflow:hidden;margin:0 0 18px;padding:27px 16px 23px;text-align:center;border-radius:30px;background:radial-gradient(ellipse at 50% 0%,#536bff55,transparent 58%),linear-gradient(145deg,#17285f,#080f2b 72%);border:1px solid #5c78ee;box-shadow:0 14px 38px #0007,0 0 24px #416dff33,inset 0 1px 0 #ffffff2c}
         .hero:before,.hero:after{content:"";position:absolute;border:1px solid #8296ff2c;border-radius:50%;pointer-events:none}.hero:before{width:210px;height:210px;left:-120px;top:-145px;box-shadow:0 0 0 18px #8296ff10,0 0 0 38px #8296ff09}.hero:after{width:180px;height:180px;right:-125px;bottom:-135px;box-shadow:0 0 0 18px #8296ff0c}
-        .logo{position:relative;z-index:1;width:104px;height:104px;margin:0 auto 13px;border-radius:31px;background:linear-gradient(145deg,#111c45,#050a20);display:grid;place-items:center;box-shadow:0 10px 30px #0007,inset 0 1px 0 #ffffff30}.logo svg{width:92px;height:92px;filter:drop-shadow(0 5px 9px #0008)}
+        .logo{position:relative;z-index:1;width:112px;height:112px;margin:0 auto 13px;border-radius:32px;background:radial-gradient(circle at 35% 20%,#344a91,#0a1232 70%);display:grid;place-items:center;box-shadow:0 12px 34px #0009,0 0 24px #416dff55,inset 0 1px 0 #ffffff44}.logo svg{width:100px;height:100px;filter:drop-shadow(0 5px 10px #0009)}
         .brand{position:relative;z-index:1;font-size:27px;font-weight:850;letter-spacing:-1px;color:#f6f7ff}.brand em{font-style:normal;background:linear-gradient(100deg,#28baff,#6580ff 55%,#d05bff);-webkit-background-clip:text;background-clip:text;color:transparent}.tag{position:relative;z-index:1;font-size:11px;color:#bac7ff;margin-top:9px;letter-spacing:2px;font-weight:650}
-        .search{display:flex;align-items:center;gap:12px;margin:0 0 24px;padding:13px 15px;border-radius:25px;text-decoration:none;background:linear-gradient(120deg,#1b2b5b,#101936);border:1px solid #6077d1;color:#c5d0ff;box-shadow:0 8px 24px #0003,inset 0 1px 0 #ffffff20;font-size:15px;min-height:58px}.search-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(140deg,#198fff,#854cf6);color:white;font-size:22px;box-shadow:0 0 18px #526dff66}
+        .search{display:flex;align-items:center;gap:11px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);margin:0 0 24px;padding:10px 12px 10px 15px;border-radius:999px;text-decoration:none;background:linear-gradient(120deg,#111b43dd,#0b1234ee);border:1px solid #4f9cff;color:#d5ddff;box-shadow:0 0 0 1px #9d55ff44,0 0 22px #277fff55,0 8px 24px #0006,inset 0 1px 0 #ffffff28;font-size:14px;min-height:60px}.search-icon{width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:50%;background:linear-gradient(140deg,#198fff,#854cf6);color:white;font-size:23px;box-shadow:0 0 18px #526dff88}.search-copy{flex:1}.voice-link{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;border:1px solid #637bdf;color:#e7eaff;text-decoration:none;background:#202a5d;font-size:13px;font-weight:800}
         .section-head{display:flex;align-items:center;justify-content:space-between;margin:22px 3px 12px}h3{font-size:17px;margin:0;color:var(--text);font-weight:800}.caption{font-size:9px;color:var(--muted);letter-spacing:1px}
-        .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.site{min-width:0;text-decoration:none;color:var(--text);text-align:center;padding:12px 3px 11px;border-radius:21px;background:linear-gradient(155deg,var(--panel),var(--panel2));border:1px solid var(--line);box-shadow:0 8px 20px #0002,inset 0 1px 0 #ffffff14;transition:transform .16s cubic-bezier(.2,.8,.2,1),border-color .16s,box-shadow .16s}.site:active{transform:scale(.93);border-color:#8c83ff;box-shadow:0 0 20px #5a6eff66}.site-icon{position:relative;display:grid;place-items:center;width:52px;height:52px;margin:0 auto 8px;border-radius:17px;background:linear-gradient(145deg,#288fff,#7650ef);box-shadow:0 7px 18px #365cda66;overflow:hidden}.site-icon img{width:35px;height:35px;object-fit:contain;border-radius:8px;background:#fff;padding:4px;z-index:1}.site-icon i{display:none;font-style:normal;color:white;font-size:21px;font-weight:800}.site-icon.fallback i{display:block}.site-name{display:block;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-        .card{position:relative;overflow:hidden;padding:15px;border-radius:22px;background:linear-gradient(135deg,#182858,#0e1734);border:1px solid #3e579f;margin:9px 0;box-shadow:0 8px 22px #0003,inset 0 1px 0 #ffffff18}.shield-row{display:flex;align-items:center;gap:12px}.shield-icon{width:44px;height:44px;flex:none;border-radius:15px;display:grid;place-items:center;background:linear-gradient(145deg,#0bd6ad,#087fca);box-shadow:0 0 18px #0ccca455}.card strong{display:block;color:#aebfff;font-size:14px}.muted{font-size:11px;color:#aab7df;line-height:1.7;margin-top:4px}.shield-action{margin-right:auto;border:1px solid #627bda;border-radius:20px;padding:8px 11px;color:#d9e2ff;text-decoration:none;font-size:11px;background:#293d82}
-        .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tool{display:flex;min-height:82px;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:20px;text-decoration:none;color:var(--text);font-size:10px;background:linear-gradient(145deg,var(--panel),var(--panel2));border:1px solid var(--line);box-shadow:0 6px 16px #0002;transition:transform .15s,box-shadow .15s}.tool:active{transform:translateY(2px) scale(.94);box-shadow:0 0 17px #596dff66}.tool svg{width:24px;height:24px;stroke:#80baff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+        .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.site{backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);min-width:0;text-decoration:none;color:var(--text);text-align:center;padding:12px 3px 11px;border-radius:21px;background:linear-gradient(155deg,var(--panel),var(--panel2));border:1px solid var(--line);box-shadow:0 8px 20px #0002,inset 0 1px 0 #ffffff14;transition:transform .16s cubic-bezier(.2,.8,.2,1),border-color .16s,box-shadow .16s}.site:active{transform:scale(.93);border-color:#8c83ff;box-shadow:0 0 20px #5a6eff66}.site-icon{position:relative;display:grid;place-items:center;width:52px;height:52px;margin:0 auto 8px;border-radius:17px;background:linear-gradient(145deg,#288fff,#7650ef);box-shadow:0 7px 18px #365cda66;overflow:hidden}.site-icon img{width:35px;height:35px;object-fit:contain;border-radius:8px;background:#fff;padding:4px;z-index:1}.site-icon i{display:none;font-style:normal;color:white;font-size:21px;font-weight:800}.site-icon.fallback i{display:block}.site-name{display:block;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .card{backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);position:relative;overflow:hidden;padding:15px;border-radius:24px;background:linear-gradient(125deg,#132653eF,#10163beF);border:1px solid #4e72d8;margin:9px 0;box-shadow:0 9px 26px #0005,0 0 18px #365dff22,inset 0 1px 0 #ffffff22}.shield-row{display:flex;align-items:center;gap:12px}.shield-icon{width:48px;height:48px;flex:none;border-radius:16px;display:grid;place-items:center;background:linear-gradient(145deg,#0bd6ad,#087fca);box-shadow:0 0 20px #0ccca477}.card strong{display:block;color:#e2eaff;font-size:14px}.muted{font-size:11px;color:#aab7df;line-height:1.7;margin-top:4px}.shield-action{margin-right:auto;border:1px solid #627bda;border-radius:20px;padding:7px 11px;color:#d9e2ff;text-decoration:none;font-size:11px;background:#293d82}.protection-state{display:block;color:#35e4b4;font-size:11px;font-weight:800;margin-top:3px}.toggle{width:50px;height:28px;flex:none;border-radius:99px;padding:3px;background:#3a4268;border:1px solid #6675c9}.toggle:after{content:"";display:block;width:20px;height:20px;border-radius:50%;background:#eef4ff;box-shadow:0 1px 7px #0008;transition:transform .2s}.toggle.on{background:linear-gradient(90deg,#087fc9,#7b4cff);border-color:#44d5ff}.toggle.on:after{transform:translateX(-21px)}
+        .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tool{backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);display:flex;min-height:88px;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:22px;text-decoration:none;color:var(--text);font-size:10px;background:linear-gradient(145deg,#1a2857dd,#101638ee);border:1px solid #5369c2;box-shadow:0 7px 18px #0004,0 0 14px #5a65ff18,inset 0 1px 0 #ffffff20;transition:transform .15s,box-shadow .15s}.tool:active{transform:translateY(2px) scale(.94);box-shadow:0 0 20px #596dff77}.tool svg{width:25px;height:25px;stroke:#55cfff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
         .empty{padding:15px;text-align:center;border:1px dashed var(--line);border-radius:17px;color:var(--muted);font-size:12px;grid-column:1/-1}.footer{text-align:center;margin:27px 0 4px;color:#7889c5;font-size:10px;letter-spacing:1px}
         @media(max-width:360px){body{padding-left:12px;padding-right:12px}.grid{gap:6px}.site{padding-left:1px;padding-right:1px}.brand{font-size:24px}.logo{width:92px;height:92px}}
         @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
         </style></head><body>
         <div class="topline"><span class="brand-mini"><svg class="mini-logo" viewBox="0 0 100 100"><path d="M19 72 45 18Q51 5 61 22L84 73" fill="none" stroke="#eaf0ff" stroke-width="13" stroke-linecap="round"/><path d="M10 68Q40 91 81 43" fill="none" stroke="#168fff" stroke-width="12" stroke-linecap="round"/><path d="M53 19 79 76" fill="none" stroke="#b45aff" stroke-width="10" stroke-linecap="round"/></svg> APRIL / START</span><span>تصفّح بحرية</span></div>
-        <div class="hero"><div class="logo"><svg viewBox="0 0 100 100" aria-label="April Web View"><path d="M19 72 45 18Q51 5 61 22L84 73" fill="none" stroke="#EAF0FF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 68Q40 91 81 43" fill="none" stroke="#168FFF" stroke-width="12" stroke-linecap="round"/><path d="M53 19 79 76" fill="none" stroke="#B45AFF" stroke-width="10" stroke-linecap="round"/></svg></div><div class="brand">April <em>Web View</em></div><div class="tag">FAST · PRIVATE · AD-FREE</div></div>
-        <a class="search pressable" href="awvsearch://"><span class="search-icon">⌕</span><span>ابحث أو اكتب عنوان موقع</span></a>
+        <div class="hero"><div class="logo"><svg viewBox="0 0 100 100" aria-label="April Web View"><defs><linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#24d9ff"/><stop offset=".55" stop-color="#477bff"/><stop offset="1" stop-color="#d64dff"/></linearGradient></defs><ellipse cx="50" cy="55" rx="43" ry="15" transform="rotate(-20 50 55)" fill="none" stroke="url(#orbit)" stroke-width="7"/><path d="M19 72 45 18Q51 5 61 22L84 73" fill="none" stroke="#EAF0FF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 68Q40 91 81 43" fill="none" stroke="#168FFF" stroke-width="12" stroke-linecap="round"/><path d="M53 19 79 76" fill="none" stroke="#B45AFF" stroke-width="10" stroke-linecap="round"/></svg></div><div class="brand">April <em>Web View</em></div><div class="tag">FAST · PRIVATE · AD-FREE</div></div>
+        <div class="search"><a class="search-icon" href="awvsearch://" aria-label="بحث">⌕</a><a class="search-copy" href="awvsearch://">ابحث أو اكتب عنواناً</a><a class="voice-link" href="awv://voice" aria-label="البحث الصوتي">MIC</a></div>
         <div class="section-head"><h3>مواقع سريعة</h3><span class="caption">QUICK ACCESS</span></div><div class="grid">${links(shortcuts)}</div>
-        <div class="section-head"><h3>الحماية والخصوصية</h3><span class="caption">APRIL SHIELD</span></div><a class="card pressable" href="awv://shield" style="display:block;text-decoration:none;color:inherit"><div class="shield-row"><span class="shield-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="white" stroke-width="2.3"><path d="M12 2 20 5v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/><path d="m8 12 2.5 2.5L16 9"/></svg></span><div><strong>Protected by April Shield</strong><div class="muted">الإعلانات وأدوات التتبع وفق مستوى الحماية المحدد</div></div><span class="shield-action">تغيير</span></div></a>
+        <div class="section-head"><h3>الحماية والخصوصية</h3><span class="caption">APRIL SHIELD</span></div><a class="card pressable" href="awv://shield" style="display:block;text-decoration:none;color:inherit"><div class="shield-row"><span class="shield-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="white" stroke-width="2.3"><path d="M12 2 20 5v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/><path d="m8 12 2.5 2.5L16 9"/></svg></span><div style="flex:1"><strong>Tracking Protection</strong><span class="protection-state">${shieldLabel}</span><div class="muted">حماية الإعلانات وأدوات التتبع</div></div><span class="toggle ${if (shieldEnabled) "on" else ""}"></span></div></a>
         <div class="section-head"><h3>أدوات سريعة</h3><span class="caption">QUICK TOOLS</span></div><div class="tools">
         <a class="tool" href="awv://private"><svg viewBox="0 0 24 24"><path d="M3 9h18l-2 10H5zM7 9l2-5h6l2 5"/><path d="M9 13h6"/></svg><span>التصفح الخاص</span></a>
         <a class="tool" href="awv://clear"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg><span>مسح البيانات</span></a>
         <a class="tool" href="awv://settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 13.5a7.5 7.5 0 0 0 0-3l2-1.5-2-3.5-2.4 1a8 8 0 0 0-2.6-1.5L13.5 2h-4L9 5a8 8 0 0 0-2.6 1.5L4 5.5 2 9l2 1.5a7.5 7.5 0 0 0 0 3L2 15l2 3.5 2.4-1A8 8 0 0 0 9 19l.5 3h4l.5-3a8 8 0 0 0 2.6-1.5l2.4 1 2-3.5z"/></svg><span>الإعدادات</span></a>
-        <a class="tool" href="awv://tabs"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4V2m8 2V2M7 9h10"/></svg><span>التبويبات</span></a>
+        <a class="tool" href="awv://settings"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg><span>الثيمات</span></a>
         </div>
         <div class="section-head"><h3>المفضلة</h3><a class="caption" href="awv://bookmarks">عرض الكل ›</a></div><div class="grid">${links(entries("bookmarks").take(4)).ifEmpty { "<div class=empty>المواقع التي تحفظها ستظهر هنا</div>" }}</div>
         <div class="section-head"><h3>زرتها مؤخرًا</h3><a class="caption" href="awv://history">عرض السجل ›</a></div><div class="grid">${links(entries("history").take(4)).ifEmpty { "<div class=empty>لا توجد صفحات حديثة بعد</div>" }}</div>

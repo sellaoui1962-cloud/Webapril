@@ -1,8 +1,8 @@
 # April Web View (AWV)
 
-**Source release: 0.18.1** — persistent privacy and desktop preferences, refined settings, and tab-limit controls. This is not a claim of full browser-engine compatibility.
+**Source release: 0.18.5** — persistent privacy and desktop preferences, refined settings, and tab-limit controls. This is not a claim of full browser-engine compatibility.
 
-April Web View is an experimental Android browser project with two deliberately separate paths:
+April Web View is an experimental Android browser project with two deliberately separate paths. The 0.18.5 source update refreshes the daily browser chrome and home page with a navy / neon glass-inspired theme while retaining existing navigation and browser actions.
 
 1. **AWV Browser (daily browser UI):** the current `WebActivity` uses Android System WebView for modern-site compatibility. It includes tabs, bookmarks, history, downloads, private-profile support when the installed provider supports it, desktop user-agent mode, fullscreen, basic user-script extensions, developer diagnostics, and Rust-backed request filtering.
 2. **April Rust Engine (research engine):** the `MainActivity` / `awv_*` crates implement an independent Rust HTML/CSS/layout/paint pipeline. It is an experimental renderer, not yet a standards-complete replacement for Chromium/WebView. It currently cannot reliably run the modern web as a daily browser.

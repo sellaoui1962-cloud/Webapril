@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.5
+- Restyled the actual daily-browser `WebActivity` chrome with a glass-inspired header, centered tab-count pill, April Shield action, refreshed address/search row, and floating neon bottom dock.
+- Reworked the start page hero with a custom A-and-orbit SVG mark, dark indigo waves/glows, neon search pill, live Shield state, and glass-style quick-access and quick-tool cards.
+- Added a voice-search action on the start page that calls the existing Android speech-recognition flow.
+- Quick Tools now present Private Mode, Clear Data, Settings, and Themes; routes continue to use existing browser actions.
+- Preserved existing tab/session, history, bookmarks, downloads, menu, navigation, and search handlers.
+- Android versionCode 29 and versionName 0.18.5. Source-only update; Gradle build and device rendering remain unverified.
+
 ## 0.18.3
 - Reworked the Rust-rendered home page to follow the supplied April Web View visual reference: deep navy surfaces, blue/violet accents, branded hero panel, quick-site tiles, and privacy card.
 - Quick-site tiles now use remote site favicons for Google, YouTube, X, and Wikipedia, with image downloads handled by the existing bounded Rust image cache.
