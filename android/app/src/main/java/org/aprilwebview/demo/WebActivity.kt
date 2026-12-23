@@ -227,8 +227,36 @@ class WebActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
 
         web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.url.scheme != "https" && request.url.scheme != "http"
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                if (uri.scheme == "awv") {
+                    when (uri.host) {
+                        "tabs" -> showTabs()
+                        "bookmarks" -> showList("المفضلة", "bookmarks")
+                        "history" -> showList("سجل التصفح", "history")
+                        "downloads" -> startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                        "settings" -> showSettings()
+                        "private" -> newPrivateTab()
+                        "shield" -> {
+                            Native.command("level", ((level() + 1) % 3).toString())
+                            toast("مستوى April Shield: ${listOf("متوقف", "عادي", "صارم")[level()]}")
+                        }
+                        "clear" -> showMenu(top)
+                    }
+                    return true
+                }
+                if (uri.scheme == "awvsearch") {
+                    val query = Uri.decode(uri.schemeSpecificPart).trim()
+                    if (query.isNotEmpty()) open(query) else {
+                        address.requestFocus()
+                        address.setSelection(address.text.length)
+                        getSystemService(InputMethodManager::class.java)
+                            .showSoftInput(address, InputMethodManager.SHOW_IMPLICIT)
+                    }
+                    return true
+                }
+                return uri.scheme != "https" && uri.scheme != "http"
+            }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val url = request.url.toString()
@@ -369,32 +397,54 @@ class WebActivity : Activity() {
     }
 
     private fun loadHome(web: WebView) {
-        fun links(list: List<Pair<String, String>>) = list.joinToString("") {
-            "<a class=site href=\"${TextUtils.htmlEncode(it.first)}\"><b>${TextUtils.htmlEncode(it.second.take(1))}</b><span>${TextUtils.htmlEncode(it.second.ifEmpty { it.first })}</span></a>"
+        fun links(list: List<Pair<String, String>>) = list.joinToString("") { (url, title) ->
+            val safeUrl = TextUtils.htmlEncode(url)
+            val safeTitle = TextUtils.htmlEncode(title.ifBlank { url })
+            val host = Uri.parse(url).host.orEmpty()
+            val favicon = if (host.isNotBlank())
+                "https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=128" else ""
+            val initial = TextUtils.htmlEncode(title.firstOrNull()?.uppercaseChar()?.toString() ?: "A")
+            """<a class="site pressable" href="$safeUrl"><span class="site-icon"><img src="$favicon" alt="" loading="lazy" onerror="this.style.display='none';this.parentElement.classList.add('fallback')"><i>$initial</i></span><span class="site-name">$safeTitle</span></a>"""
         }
         val shortcuts = listOf(
-            "https://www.google.com/" to "Google", "https://m.youtube.com/" to "YouTube",
+            "https://www.google.com/" to "Google", "https://www.youtube.com/" to "YouTube",
             "https://x.com/" to "X", "https://ar.wikipedia.org/" to "Wikipedia",
         )
-        val html = """<!doctype html><html dir=rtl><meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1">
+        val html = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#080D25"><title>April Web View</title>
         <style>
-        *{box-sizing:border-box}body{margin:0;padding:22px 18px 34px;font-family:system-ui,sans-serif;background:${hex("#EEF1FF", "#080C1C")};color:${hex("#141A35", "#F3F5FF")};}
-        .hero{margin:4px 0 22px;padding:27px 18px 24px;text-align:center;border-radius:28px;background:linear-gradient(145deg,${hex("#FFFFFF", "#18244C")},${hex("#DCE5FF", "#11162E")});border:1px solid ${hex("#C8D6FF", "#354B91")};box-shadow:0 12px 32px #243c8730}
-        .logo{width:82px;height:82px;margin:0 auto 10px;border-radius:24px;background:linear-gradient(145deg,#101a48,#080d25);display:grid;place-items:center;box-shadow:0 8px 22px #4336bd55}
-        .logo svg{width:68px;height:68px}.brand{font-size:25px;font-weight:850;letter-spacing:-1px}.brand em{font-style:normal;background:linear-gradient(90deg,#168dff,#a34cff);-webkit-background-clip:text;color:transparent}
-        .tag{font-size:12px;color:${hex("#59658F", "#A9B5E7")};margin-top:5px;letter-spacing:1px}
-        .search{display:block;margin:18px 0 25px;padding:15px 18px;border-radius:30px;text-decoration:none;background:${hex("#FFFFFF", "#171D36")};border:1px solid ${hex("#C8D4FF", "#4655A0")};color:${hex("#69718F", "#AEB8E7")};box-shadow:0 5px 18px #253b8020}
-        h3{font-size:15px;margin:22px 3px 12px;color:${hex("#28345D", "#D9E0FF")}}
-        .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.site{min-width:0;text-decoration:none;color:inherit;text-align:center;padding:12px 3px;border-radius:18px;background:${hex("#FFFFFF", "#151B33")};border:1px solid ${hex("#D7DFFF", "#2C376B")};box-shadow:0 5px 14px #172a5915}
-        .site b{display:grid;place-items:center;width:42px;height:42px;margin:0 auto 8px;border-radius:15px;background:linear-gradient(145deg,#287fff,#7954ed);color:white;font-size:19px}.site span{display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .card{padding:15px;border-radius:19px;background:${hex("#FFFFFF", "#151B33")};border:1px solid ${hex("#D7DFFF", "#2C376B")};margin:9px 0}.card strong{color:${hex("#225FE2", "#8DAAFF")}}.muted{font-size:12px;color:${hex("#66708F", "#A4AED5")}}
-        </style><div class=hero><div class=logo><svg viewBox="0 0 100 100"><path d="M22 68 47 17Q52 7 61 20L84 72" fill="none" stroke="#dfe8ff" stroke-width="13" stroke-linecap="round"/><path d="M11 67Q42 89 79 43" fill="none" stroke="#168fff" stroke-width="11" stroke-linecap="round"/><path d="M51 19 77 74" fill="none" stroke="#a75aff" stroke-width="10" stroke-linecap="round"/></svg></div><div class=brand>April <em>Web View</em></div><div class=tag>FAST · PRIVATE · AD-FREE</div></div>
-        <a class=search href="https://www.google.com/">⌕　ابحث أو اكتب عنوان موقع</a>
-        <h3>مواقع سريعة</h3><div class=grid>${links(shortcuts)}</div>
-        <h3>الحماية والخصوصية</h3><div class=card><strong>◈　April Shield</strong><div class=muted>حماية التصفح مفعّلة حسب إعداداتك</div></div>
-        <h3>المفضلة</h3><div class=card>${links(entries("bookmarks").take(8)).ifEmpty { "<span class=muted>ستظهر المواقع التي تحفظها هنا</span>" }}</div>
-        <h3>زرتها مؤخرًا</h3><div class=card>${links(entries("history").take(6)).ifEmpty { "<span class=muted>لا توجد صفحات حديثة بعد</span>" }}</div>
-        <p class=muted style="text-align:center;margin-top:26px">April Web View · Browse smarter</p></html>"""
+        :root{color-scheme:${if (dark) "dark" else "light"};--bg:${hex("#F2F5FF", "#070B1B")};--panel:${hex("#FFFFFF", "#111A38")};--panel2:${hex("#E8EDFF", "#0C1430")};--line:${hex("#D0DAFF", "#344B9A")};--text:${hex("#172044", "#F2F5FF")};--muted:${hex("#7481A8", "#9AA9D8")}}
+        *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html{scroll-behavior:smooth}body{margin:0;padding:14px 16px 28px;background:radial-gradient(ellipse at 10% 0%,#293b9b44,transparent 38%),radial-gradient(ellipse at 100% 50%,#4d25a522,transparent 35%),var(--bg);color:var(--text);font-family:system-ui,"Noto Sans Arabic",sans-serif;overscroll-behavior-y:contain}
+        .topline{height:32px;display:flex;align-items:center;justify-content:space-between;margin:0 4px 12px;color:var(--muted);font-size:11px;letter-spacing:1.1px}.brand-mini{display:flex;align-items:center;gap:8px;font-weight:800}.mini-logo{width:24px;height:24px}
+        .hero{position:relative;overflow:hidden;margin:0 0 16px;padding:26px 16px 22px;text-align:center;border-radius:32px;background:radial-gradient(ellipse at 50% 0%,#536bff42,transparent 58%),linear-gradient(145deg,#1b2a5a,#0b1230 72%);border:1px solid #5268c5;box-shadow:0 12px 34px #101c503d,inset 0 1px 0 #ffffff22}
+        .hero:before,.hero:after{content:"";position:absolute;border:1px solid #8296ff2c;border-radius:50%;pointer-events:none}.hero:before{width:210px;height:210px;left:-120px;top:-145px;box-shadow:0 0 0 18px #8296ff10,0 0 0 38px #8296ff09}.hero:after{width:180px;height:180px;right:-125px;bottom:-135px;box-shadow:0 0 0 18px #8296ff0c}
+        .logo{position:relative;z-index:1;width:104px;height:104px;margin:0 auto 13px;border-radius:31px;background:linear-gradient(145deg,#111c45,#050a20);display:grid;place-items:center;box-shadow:0 10px 30px #0007,inset 0 1px 0 #ffffff30}.logo svg{width:92px;height:92px;filter:drop-shadow(0 5px 9px #0008)}
+        .brand{position:relative;z-index:1;font-size:27px;font-weight:850;letter-spacing:-1px;color:#f6f7ff}.brand em{font-style:normal;background:linear-gradient(100deg,#28baff,#6580ff 55%,#d05bff);-webkit-background-clip:text;background-clip:text;color:transparent}.tag{position:relative;z-index:1;font-size:11px;color:#bac7ff;margin-top:9px;letter-spacing:2px;font-weight:650}
+        .search{display:flex;align-items:center;gap:12px;margin:0 0 24px;padding:13px 15px;border-radius:25px;text-decoration:none;background:linear-gradient(120deg,#1b2b5b,#101936);border:1px solid #6077d1;color:#c5d0ff;box-shadow:0 8px 24px #0003,inset 0 1px 0 #ffffff20;font-size:15px;min-height:58px}.search-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(140deg,#198fff,#854cf6);color:white;font-size:22px;box-shadow:0 0 18px #526dff66}
+        .section-head{display:flex;align-items:center;justify-content:space-between;margin:22px 3px 12px}h3{font-size:17px;margin:0;color:var(--text);font-weight:800}.caption{font-size:9px;color:var(--muted);letter-spacing:1px}
+        .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.site{min-width:0;text-decoration:none;color:var(--text);text-align:center;padding:12px 3px 11px;border-radius:21px;background:linear-gradient(155deg,var(--panel),var(--panel2));border:1px solid var(--line);box-shadow:0 8px 20px #0002,inset 0 1px 0 #ffffff14;transition:transform .16s cubic-bezier(.2,.8,.2,1),border-color .16s,box-shadow .16s}.site:active{transform:scale(.93);border-color:#8c83ff;box-shadow:0 0 20px #5a6eff66}.site-icon{position:relative;display:grid;place-items:center;width:52px;height:52px;margin:0 auto 8px;border-radius:17px;background:linear-gradient(145deg,#288fff,#7650ef);box-shadow:0 7px 18px #365cda66;overflow:hidden}.site-icon img{width:35px;height:35px;object-fit:contain;border-radius:8px;background:#fff;padding:4px;z-index:1}.site-icon i{display:none;font-style:normal;color:white;font-size:21px;font-weight:800}.site-icon.fallback i{display:block}.site-name{display:block;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .card{position:relative;overflow:hidden;padding:15px;border-radius:22px;background:linear-gradient(135deg,#182858,#0e1734);border:1px solid #3e579f;margin:9px 0;box-shadow:0 8px 22px #0003,inset 0 1px 0 #ffffff18}.shield-row{display:flex;align-items:center;gap:12px}.shield-icon{width:44px;height:44px;flex:none;border-radius:15px;display:grid;place-items:center;background:linear-gradient(145deg,#0bd6ad,#087fca);box-shadow:0 0 18px #0ccca455}.card strong{display:block;color:#aebfff;font-size:14px}.muted{font-size:11px;color:#aab7df;line-height:1.7;margin-top:4px}.shield-action{margin-right:auto;border:1px solid #627bda;border-radius:20px;padding:8px 11px;color:#d9e2ff;text-decoration:none;font-size:11px;background:#293d82}
+        .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tool{display:flex;min-height:82px;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:20px;text-decoration:none;color:var(--text);font-size:10px;background:linear-gradient(145deg,var(--panel),var(--panel2));border:1px solid var(--line);box-shadow:0 6px 16px #0002;transition:transform .15s,box-shadow .15s}.tool:active{transform:translateY(2px) scale(.94);box-shadow:0 0 17px #596dff66}.tool svg{width:24px;height:24px;stroke:#80baff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+        .empty{padding:15px;text-align:center;border:1px dashed var(--line);border-radius:17px;color:var(--muted);font-size:12px;grid-column:1/-1}.footer{text-align:center;margin:27px 0 4px;color:#7889c5;font-size:10px;letter-spacing:1px}
+        @media(max-width:360px){body{padding-left:12px;padding-right:12px}.grid{gap:6px}.site{padding-left:1px;padding-right:1px}.brand{font-size:24px}.logo{width:92px;height:92px}}
+        @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+        </style></head><body>
+        <div class="topline"><span class="brand-mini"><svg class="mini-logo" viewBox="0 0 100 100"><path d="M19 72 45 18Q51 5 61 22L84 73" fill="none" stroke="#eaf0ff" stroke-width="13" stroke-linecap="round"/><path d="M10 68Q40 91 81 43" fill="none" stroke="#168fff" stroke-width="12" stroke-linecap="round"/><path d="M53 19 79 76" fill="none" stroke="#b45aff" stroke-width="10" stroke-linecap="round"/></svg> APRIL / START</span><span>تصفّح بحرية</span></div>
+        <div class="hero"><div class="logo"><svg viewBox="0 0 100 100" aria-label="April Web View"><path d="M19 72 45 18Q51 5 61 22L84 73" fill="none" stroke="#EAF0FF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 68Q40 91 81 43" fill="none" stroke="#168FFF" stroke-width="12" stroke-linecap="round"/><path d="M53 19 79 76" fill="none" stroke="#B45AFF" stroke-width="10" stroke-linecap="round"/></svg></div><div class="brand">April <em>Web View</em></div><div class="tag">FAST · PRIVATE · AD-FREE</div></div>
+        <a class="search pressable" href="awvsearch://"><span class="search-icon">⌕</span><span>ابحث أو اكتب عنوان موقع</span></a>
+        <div class="section-head"><h3>مواقع سريعة</h3><span class="caption">QUICK ACCESS</span></div><div class="grid">${links(shortcuts)}</div>
+        <div class="section-head"><h3>الحماية والخصوصية</h3><span class="caption">APRIL SHIELD</span></div><a class="card pressable" href="awv://shield" style="display:block;text-decoration:none;color:inherit"><div class="shield-row"><span class="shield-icon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="white" stroke-width="2.3"><path d="M12 2 20 5v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5z"/><path d="m8 12 2.5 2.5L16 9"/></svg></span><div><strong>Protected by April Shield</strong><div class="muted">الإعلانات وأدوات التتبع وفق مستوى الحماية المحدد</div></div><span class="shield-action">تغيير</span></div></a>
+        <div class="section-head"><h3>أدوات سريعة</h3><span class="caption">QUICK TOOLS</span></div><div class="tools">
+        <a class="tool" href="awv://private"><svg viewBox="0 0 24 24"><path d="M3 9h18l-2 10H5zM7 9l2-5h6l2 5"/><path d="M9 13h6"/></svg><span>التصفح الخاص</span></a>
+        <a class="tool" href="awv://clear"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg><span>مسح البيانات</span></a>
+        <a class="tool" href="awv://settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 13.5a7.5 7.5 0 0 0 0-3l2-1.5-2-3.5-2.4 1a8 8 0 0 0-2.6-1.5L13.5 2h-4L9 5a8 8 0 0 0-2.6 1.5L4 5.5 2 9l2 1.5a7.5 7.5 0 0 0 0 3L2 15l2 3.5 2.4-1A8 8 0 0 0 9 19l.5 3h4l.5-3a8 8 0 0 0 2.6-1.5l2.4 1 2-3.5z"/></svg><span>الإعدادات</span></a>
+        <a class="tool" href="awv://tabs"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4V2m8 2V2M7 9h10"/></svg><span>التبويبات</span></a>
+        </div>
+        <div class="section-head"><h3>المفضلة</h3><a class="caption" href="awv://bookmarks">عرض الكل ›</a></div><div class="grid">${links(entries("bookmarks").take(4)).ifEmpty { "<div class=empty>المواقع التي تحفظها ستظهر هنا</div>" }}</div>
+        <div class="section-head"><h3>زرتها مؤخرًا</h3><a class="caption" href="awv://history">عرض السجل ›</a></div><div class="grid">${links(entries("history").take(4)).ifEmpty { "<div class=empty>لا توجد صفحات حديثة بعد</div>" }}</div>
+        <div class="section-head"><h3>التنزيلات</h3><a class="caption" href="awv://downloads">فتح التنزيلات ›</a></div>
+        <div class="footer">APRIL WEB VIEW · BROWSE SMARTER</div>
+        <script>document.querySelectorAll('.pressable,.site,.tool').forEach(el=>{el.addEventListener('touchstart',()=>el.classList.add('pressed'),{passive:true});['touchend','touchcancel'].forEach(e=>el.addEventListener(e,()=>el.classList.remove('pressed'),{passive:true}));});</script>
+        </body></html>"""
         web.loadDataWithBaseURL(START, html, "text/html", "utf-8", START)
     }
 

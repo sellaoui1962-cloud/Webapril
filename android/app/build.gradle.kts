@@ -10,8 +10,8 @@ android {
         applicationId = "org.aprilwebview.demo"
         minSdk = 29
         targetSdk = 34
-        versionCode = 25
-        versionName = "0.18.1"
+        versionCode = 28
+        versionName = "0.18.4"
         ndk { abiFilters += "arm64-v8a" }
     }
     compileOptions {

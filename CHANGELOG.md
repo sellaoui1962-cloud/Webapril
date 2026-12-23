@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.3
+- Reworked the Rust-rendered home page to follow the supplied April Web View visual reference: deep navy surfaces, blue/violet accents, branded hero panel, quick-site tiles, and privacy card.
+- Quick-site tiles now use remote site favicons for Google, YouTube, X, and Wikipedia, with image downloads handled by the existing bounded Rust image cache.
+- Refined Android bottom navigation into rounded dark controls and improved address-field colors.
+- Refined the custom April launcher vector mark; no emoji artwork is used.
+- Source update only: Android/Rust builds and device rendering have not been verified in this environment.
+
+
 ## 0.18.1
 - Fix Kotlin receiver-name collisions in browser UI construction (`top`, `bottom`, `current`, and `background`).
 - Use `WebSettingsCompat` for the Safe Browsing setting supported by AndroidX WebKit.
@@ -29,3 +37,18 @@
 
 ## 0.14.0
 - Browser interface and tab/extension source updates.
+
+## 0.18.2
+- Refreshed the Android start page with a more modern April visual system, responsive cards, and refined dark/light surfaces.
+- Quick links, bookmarks, and recent pages now request site favicons automatically through the Google S2 favicon endpoint, with a styled letter fallback if an icon fails to load.
+- Reworked the launcher vector mark into a distinctive geometric April A symbol; no emoji assets are used.
+- Updated Android versionCode to 26.
+- Build and device verification have not been performed in this environment.
+
+
+## 0.18.4
+- Reworked the Android start page to closely follow the supplied April Web View reference: dark navy layered background, illuminated blue-violet surfaces, custom vector A mark, branded hero, quick sites, April Shield, quick tools, bookmarks, and recent history.
+- Added touch press feedback and functional start-page routes for tabs, bookmarks, history, downloads, settings, private tabs, and Shield level cycling.
+- Added an address/search entry route from the home page.
+- Android versionCode 28.
+- Build and device verification remain pending.

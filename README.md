@@ -88,3 +88,17 @@ The layout engine now borrows the CSS `StyleTree` directly and reuses its existi
 ## 0.18.1 Float layout regression fix
 
 The float placement code previously added an unexplained 0.5 CSS-pixel allowance to the computed float width. That made a 100px CSS float occupy 100.5px and shifted adjacent text, matching the failure shown in the supplied GitHub Actions log. The allowance has been removed, and regression tests now cover exact left/right float widths and text placement. This is a targeted correctness fix, not a claim of full CSS float conformance. Android versionCode is 24 and versionName is 0.18.1. The Rust and Android builds still need to be run in CI; this environment does not have the Rust toolchain installed.
+
+
+## 0.18.2 visual update
+The Android browser start page has a refreshed responsive layout and requests favicons for quick links, bookmarks, and recent pages from Google's S2 favicon service. If a favicon cannot be loaded, the tile falls back to a styled initial. This requires network access and the icon service may return a generic icon for some domains. The launcher icon is a custom vector mark.
+
+
+## 0.18.3 visual update
+The home page uses a deep-navy, blue/violet visual system inspired by the supplied reference image. Quick links request site favicons from Google's S2 favicon endpoint; the existing Rust image pipeline downloads and decodes these images within its configured limits. If a favicon cannot be fetched or decoded, the image area may remain blank in this experimental renderer. The launcher mark is a custom Android vector drawable, not an emoji.
+
+This is a source-level update. Build and runtime verification were not available during preparation.
+
+
+### Start page refresh (0.18.4)
+The Android browser start page now follows the supplied April visual reference more closely and includes working native shortcuts for tabs, bookmarks, history, downloads, settings, private browsing, and April Shield. The start-page UI is HTML/CSS hosted inside Android System WebView; this does not mean the experimental Rust renderer is now the daily browsing renderer.

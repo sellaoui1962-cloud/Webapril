@@ -305,7 +305,7 @@ fun Browser(home: String, themeMode: String, onThemeModeChange: (String) -> Unit
                     item { Text("يمكنك التحكم في مستوى الحماية والاستثناءات والتصفح الخاص من قائمة المتصفح. بعض خيارات التوافق المتقدمة ستضاف لاحقاً.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     item { HorizontalDivider(); Text("البيانات", style = MaterialTheme.typography.titleSmall) }
                     item { OutlinedButton(onClick = { ask("clear"); toast("تم طلب مسح سجل التصفح") }, modifier = Modifier.fillMaxWidth()) { Text("مسح سجل التصفح") } }
-                    item { Text("April Web View 0.15.0", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary) }
+                    item { Text("April Web View 0.18.3", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary) }
                 }
             },
             confirmButton = { TextButton({ showSettings = false }) { Text("تم") } }
@@ -321,6 +321,15 @@ fun Browser(home: String, themeMode: String, onThemeModeChange: (String) -> Unit
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(28.dp),
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF8D78FF),
+                        unfocusedBorderColor = Color(0xFF3C559D),
+                        focusedContainerColor = Color(0xFF151F43),
+                        unfocusedContainerColor = Color(0xFF111B3A),
+                        focusedTextColor = Color(0xFFF2F4FF),
+                        unfocusedTextColor = Color(0xFFF2F4FF),
+                        cursorColor = Color(0xFF42B9FF)
+                    ),
                     placeholder = { Text("ابحث أو اكتب عنوانًا") },
                     prefix = { if (url.startsWith("http:")) Text("غير آمن  ") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
@@ -330,13 +339,38 @@ fun Browser(home: String, themeMode: String, onThemeModeChange: (String) -> Unit
             }
         },
         bottomBar = {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                TextButton({ step(-1) }, enabled = flags and 1 != 0) { Text("◀", fontSize = 22.sp) }
-                TextButton({ step(1) }, enabled = flags and 2 != 0) { Text("▶", fontSize = 22.sp) }
-                TextButton({ go(HOME) }) { Text("⌂", fontSize = 26.sp) }
-                TextButton({ tabs(0); showTabs = true }) { Text("❐ ${tabList.size - 1}", fontSize = 20.sp) }
-                Box {
-                    TextButton({ menu = true }) { Text("⋮", fontSize = 24.sp) }
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF080D22)).padding(horizontal = 7.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                @Composable
+                fun NavButton(symbol: String, label: String, enabled: Boolean = true, action: () -> Unit) {
+                    Surface(
+                        onClick = action,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).height(54.dp),
+                        shape = RoundedCornerShape(19.dp),
+                        color = Color(0xFF151F43),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF344A8D))
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(symbol, color = if (enabled) Color(0xFF9DB7FF) else Color(0xFF526080), fontSize = 25.sp)
+                        }
+                    }
+                }
+                NavButton("‹", "رجوع", flags and 1 != 0) { step(-1) }
+                NavButton("›", "تقدم", flags and 2 != 0) { step(1) }
+                NavButton("⌂", "الرئيسية") { go(HOME) }
+                NavButton("▢ ${tabList.size - 1}", "التبويبات") { tabs(0); showTabs = true }
+                Box(Modifier.weight(1f)) {
+                    Surface(
+                        onClick = { menu = true },
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(19.dp),
+                        color = Color(0xFF151F43),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF344A8D))
+                    ) { Box(contentAlignment = Alignment.Center) { Text("⋮", color = Color(0xFF9DB7FF), fontSize = 25.sp) } }
                     DropdownMenu(menu, { menu = false }) {
                         val level = ask("level").toIntOrNull() ?: 1
                         val incognito = ask("private") == "1"

@@ -1,39 +1,58 @@
 <!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>April Web View</title>
 <style>
-  body { margin: 0; background: #f4f4f8; color: #222 }
-  .bar { background: #5b3fd1; color: white; padding: 20px }
-  .bar h1 { margin: 0; font-size: 26px }
-  .card { background: white; border: 2px solid #ddd; margin: 16px; padding: 16px }
-  .card h2 { margin: 0; color: #5b3fd1 }
-  .tag { color: #d1495b }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0 0 24px; background: #080D22; color: #F2F4FF; font-family: sans-serif; }
+.hero { margin: 18px 16px 14px; padding: 24px 14px; background: #111C43; border: 2px solid #334A91; text-align: center; }
+.brand-mark { margin: 0 auto 12px; width: 92px; height: 92px; background: #080D25; border: 1px solid #293D7C; text-align: center; line-height: 88px; color: #F2F4FF; font-size: 66px; font-weight: bold; }
+.brand-mark span { color: #36A7FF; }
+.brand-name { margin: 4px 0; font-size: 27px; font-weight: bold; color: #F5F6FF; }
+.brand-name .blue { color: #39A9FF; }
+.brand-name .violet { color: #A978FF; }
+.tagline { margin: 8px 0 0; color: #AAB8E7; font-size: 12px; letter-spacing: 2px; }
+.section-title { margin: 24px 18px 12px; color: #E5E9FF; font-size: 19px; font-weight: bold; }
+.search-card { margin: 14px 16px; padding: 16px; background: #151F43; border: 2px solid #3C559D; color: #AAB8E7; font-size: 18px; }
+.search-card .lens { color: #86A8FF; font-size: 22px; margin-left: 8px; }
+.sites { margin: 0 16px; }
+.site-row { width: 100%; }
+.site { display: inline-block; vertical-align: top; width: 23%; margin: 0 0.5%; padding: 12px 2px; background: #141E40; border: 1px solid #34477F; text-align: center; color: #E9EDFF; font-size: 12px; }
+.site img { display: block; width: 46px; height: 46px; margin: 0 auto 8px; }
+.shield { margin: 0 16px; padding: 16px; background: #151F43; border: 2px solid #344A8D; }
+.shield-title { color: #8DAEFF; font-size: 17px; font-weight: bold; }
+.shield-copy { color: #B7C2E5; margin-top: 7px; font-size: 13px; }
+.feature { margin: 10px 16px; padding: 13px 15px; background: #111B3A; border: 1px solid #2D427C; color: #DCE4FF; }
+.feature strong { color: #51C6FF; }
+.footer { margin: 24px 16px 8px; padding: 13px; text-align: center; color: #8395CE; font-size: 11px; }
+a { color: #85A9FF; }
 </style>
-<div class="bar"><h1>Hello April</h1></div>
-<div class="card" dir="rtl"><h2>JavaScript</h2><p id="out">العدّاد: 0</p><button id="more">اضغط هنا</button>
-<script>
-let n = 0;
-document.getElementById('more').addEventListener('click', () => {
-  document.getElementById('out').textContent = 'العدّاد: ' + (++n);
-});
-</script></div>
-<div class="card" dir="rtl">
-  <h2>مرحبًا بالعربية</h2>
-  <p>هذا النص رسمه <b>April Web View</b> بحروف متصلة ومن اليمين إلى اليسار
-  (الإصدار 0.7.2). <span class="tag">لا يستعمل Chromium ولا WebKit.</span></p>
+</head>
+<body>
+<div class="hero" dir="ltr">
+  <div class="brand-mark">A<span>⌁</span></div>
+  <div class="brand-name">April <span class="blue">Web</span> <span class="violet">View</span></div>
+  <div class="tagline">FAST · PRIVATE · AD-FREE</div>
 </div>
-<div class="card">
-  <h2>Independent Rust Web Engine</h2>
-  <p>This image was produced by <b>April Web View</b>: its own HTML parser,
-  CSS cascade, layout and painter. <span class="tag">No Chromium, no WebKit,
-  no Gecko.</span></p>
+<div class="search-card" dir="rtl"><span class="lens">⌕</span> ابحث أو اكتب عنوان موقع</div>
+<div class="section-title">مواقع سريعة</div>
+<div class="sites" dir="ltr">
+ <div class="site"><img src="https://www.google.com/s2/favicons?domain=google.com&sz=128" alt="Google"><a href="https://www.google.com">Google</a></div>
+ <div class="site"><img src="https://www.google.com/s2/favicons?domain=youtube.com&sz=128" alt="YouTube"><a href="https://www.youtube.com">YouTube</a></div>
+ <div class="site"><img src="https://www.google.com/s2/favicons?domain=x.com&sz=128" alt="X"><a href="https://x.com">X</a></div>
+ <div class="site"><img src="https://www.google.com/s2/favicons?domain=wikipedia.org&sz=128" alt="Wikipedia"><a href="https://www.wikipedia.org">Wikipedia</a></div>
 </div>
-<div class="card">
-  <h2>Version 0.7.2</h2>
-  <p>Text wraps to the width of the screen, boxes have borders and padding,
-  and colors come from CSS.</p>
+<div class="section-title">الحماية والخصوصية</div>
+<div class="shield">
+ <div class="shield-title">◇ &nbsp; April Shield</div>
+ <div class="shield-copy">حماية التصفح حسب إعداداتك</div>
 </div>
-<div class="card" dir="rtl"><h2>1</h2><p>مرّر الصفحة بإصبعك.</p></div>
-<div class="card" dir="ltr"><h2>2</h2><p>Scrolling is handled by Android.</p></div>
-<div class="card" dir="rtl"><h2>3</h2><p>لا يوجد WebView هنا.</p></div>
-<div class="card" dir="rtl"><h2>جرّب</h2><p><a href="https://example.com">example.com</a></p><p><a href="https://info.cern.ch">info.cern.ch</a></p></div>
+<div class="section-title">أدوات سريعة</div>
+<div class="feature"><strong>◈ &nbsp; التصفح الخاص</strong><br>تصفح دون حفظ السجل المحلي.</div>
+<div class="feature"><strong>↓ &nbsp; التنزيلات</strong><br>الوصول السريع إلى الملفات التي قمت بتنزيلها.</div>
+<div class="feature"><strong>☆ &nbsp; المفضلة</strong><br>مواقعك المحفوظة في مكان واحد.</div>
+<div class="footer" dir="ltr">APRIL WEB VIEW · BROWSE SMARTER</div>
+</body>
+</html>
