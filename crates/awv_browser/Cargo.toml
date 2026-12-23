@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+awv_adblock = { path = "../awv_adblock" }
 awv_dom = { path = "../awv_dom" }
 awv_html = { path = "../awv_html" }
 awv_network = { path = "../awv_network" }

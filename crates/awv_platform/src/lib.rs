@@ -9,7 +9,7 @@ pub use session::Session;
 use jni::objects::{JObject, JString};
 use jni::sys::{jbyteArray, jfloat, jint, jstring};
 use jni::JNIEnv;
-use awv_browser::History;
+use awv_browser::Tabs;
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -67,10 +67,10 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_tile<'l>(
         .map_or(std::ptr::null_mut(), |array| array.into_raw())
 }
 
-static HISTORY: Mutex<History> = Mutex::new(History::new());
+static TABS: Mutex<Tabs> = Mutex::new(Tabs::new());
 
-fn history() -> MutexGuard<'static, History> {
-    HISTORY.lock().unwrap_or_else(PoisonError::into_inner)
+fn tabs() -> MutexGuard<'static, Tabs> {
+    TABS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn text(env: &mut JNIEnv, value: &JString) -> String {
@@ -105,7 +105,7 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_visit<'l>(
     input: JString<'l>,
 ) -> jstring {
     let url = awv_browser::resolve_input(&text(&mut env, &input));
-    history().visit(&url);
+    tabs().history().visit(&url);
     java(&mut env, Some(url))
 }
 
@@ -117,9 +117,9 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_step<'l>(
     direction: jint,
 ) -> jstring {
     let url = if direction < 0 {
-        history().back()
+        tabs().history().back()
     } else {
-        history().forward()
+        tabs().history().forward()
     };
     java(&mut env, url)
 }
@@ -131,7 +131,7 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_redirected<'l>(
     url: JString<'l>,
 ) {
     let url = text(&mut env, &url);
-    history().replace(&url);
+    tabs().history().replace(&url);
 }
 
 /// Bit 1: can go back. Bit 2: can go forward.
@@ -140,7 +140,8 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_flags<'l>(
     _env: JNIEnv<'l>,
     _this: JObject<'l>,
 ) -> jint {
-    let h = history();
+    let mut tabs = tabs();
+    let h = tabs.history();
     jint::from(h.can_back()) | (jint::from(h.can_forward()) << 1)
 }
 
@@ -191,5 +192,49 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_alertText<'l>(
     _this: JObject<'l>,
 ) -> jstring {
     let result = with_session(Session::take_alert);
+    java(&mut env, result)
+}
+
+/// Operation 0: query, 1: new tab, 2: select, 3: close. Returns the tab
+/// addresses, one per line, after a line holding the active index.
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_tabs<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    operation: jint,
+    index: jint,
+) -> jstring {
+    let result = {
+        let mut tabs = tabs();
+        let index = index.max(0) as usize;
+        match operation {
+            1 => {
+                tabs.open();
+            }
+            2 => tabs.select(index),
+            3 => tabs.close(index),
+            _ => {}
+        }
+        let mut out = tabs.active().to_string();
+        for i in 0..tabs.count() {
+            out.push('\n');
+            out.push_str(tabs.address(i));
+        }
+        out
+    };
+    java(&mut env, Some(result))
+}
+
+/// Settings, bookmarks, history and filter updates. "update" blocks.
+#[no_mangle]
+pub extern "system" fn Java_org_aprilwebview_demo_Native_command<'l>(
+    mut env: JNIEnv<'l>,
+    _this: JObject<'l>,
+    name: JString<'l>,
+    argument: JString<'l>,
+) -> jstring {
+    let name = text(&mut env, &name);
+    let argument = text(&mut env, &argument);
+    let result = catch_unwind(|| awv_browser::command(&name, &argument)).ok();
     java(&mut env, result)
 }

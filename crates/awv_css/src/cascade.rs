@@ -2,6 +2,7 @@ use crate::parser::{parse_declarations, parse_stylesheet, parse_stylesheet_for, 
 use crate::tokenizer::Token;
 use crate::values::{Border, BorderStyle, Color, Edges, Length};
 use awv_dom::{Document, NodeId};
+use std::collections::HashMap;
 
 const USER_AGENT: &str = "
 head, script, style, title, meta, link, base, template { display: none }
@@ -44,6 +45,13 @@ pub enum Align {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Float {
+    None,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Justify {
     Start,
     Center,
@@ -74,6 +82,15 @@ pub struct ComputedStyle {
     pub wrap: bool,
     pub gap: f32,
     pub justify: Justify,
+    pub visible: bool,
+    /// `opacity: 0` here or on an ancestor.
+    pub transparent: bool,
+    pub float: Float,
+    pub clear: bool,
+    /// `position: absolute` or `fixed`.
+    pub out_of_flow: bool,
+    /// `top`, `right`, `bottom`, `left`.
+    pub offsets: Edges<Length>,
     pub line_height: LineHeight,
     pub width: Length,
     pub height: Length,
@@ -98,6 +115,12 @@ impl ComputedStyle {
             wrap: false,
             gap: 0.0,
             justify: Justify::Start,
+            visible: true,
+            transparent: false,
+            float: Float::None,
+            clear: false,
+            out_of_flow: false,
+            offsets: Edges::all(Length::Auto),
             line_height: LineHeight::Normal,
             width: Length::Auto,
             height: Length::Auto,
@@ -117,6 +140,8 @@ impl ComputedStyle {
             italic: parent.italic,
             rtl: parent.rtl,
             align: parent.align,
+            visible: parent.visible,
+            transparent: parent.transparent,
             line_height: parent.line_height,
             ..Self::initial()
         }
@@ -127,12 +152,14 @@ impl ComputedStyle {
 #[derive(Debug, Clone, Default)]
 pub struct StyleTree {
     entries: Vec<(NodeId, ComputedStyle)>,
+    /// Node-to-entry index keeps repeated style lookups constant-time.
+    index: HashMap<NodeId, usize>,
 }
 
 impl StyleTree {
     /// Linear lookup; use [`StyleTree::iter`] when walking the whole tree.
     pub fn get(&self, id: NodeId) -> Option<&ComputedStyle> {
-        self.entries.iter().find(|(n, _)| *n == id).map(|(_, s)| s)
+        self.index.get(&id).and_then(|&i| self.entries.get(i)).map(|(_, s)| s)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &(NodeId, ComputedStyle)> {
@@ -161,7 +188,9 @@ pub fn style_document_for(doc: &Document, width: f32) -> StyleTree {
         let style = if doc.tag_name(id).is_some() {
             let style = compute(doc, id, &parent, root_size, &user_agent, &author);
             root_size.get_or_insert(style.font_size);
+            let index = tree.entries.len();
             tree.entries.push((id, style.clone()));
+            tree.index.insert(id, index);
             style
         } else {
             parent
@@ -303,6 +332,31 @@ fn apply(style: &mut ComputedStyle, parent: &ComputedStyle, d: &Declaration, rem
             Some("flex-start" | "start") => style.justify = Justify::Start,
             _ => {}
         },
+        "visibility" => match word {
+            Some("hidden" | "collapse") => style.visible = false,
+            Some("visible") => style.visible = true,
+            _ => {}
+        },
+        "opacity" => {
+            if let [Token::Number(n)] = d.value.as_slice() {
+                style.transparent = parent.transparent || *n <= 0.01;
+            }
+        }
+        "float" => match word {
+            Some("left") => style.float = Float::Left,
+            Some("right") => style.float = Float::Right,
+            Some("none") => style.float = Float::None,
+            _ => {}
+        },
+        "clear" => style.clear = word.is_some_and(|w| w != "none"),
+        "position" => style.out_of_flow = matches!(word, Some("absolute" | "fixed")),
+        "top" | "right" | "bottom" | "left" => {
+            if let (Some(slot), [t]) = (style.offsets.side_mut(&d.name), d.value.as_slice()) {
+                if let Some(l) = length(t) {
+                    *slot = l;
+                }
+            }
+        }
         "color" => {
             if let Some(c) = Color::parse(&d.value) {
                 style.color = c;

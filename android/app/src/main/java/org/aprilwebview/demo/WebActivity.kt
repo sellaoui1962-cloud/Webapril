@@ -1,129 +1,962 @@
 package org.aprilwebview.demo
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.graphics.Bitmap
+import android.speech.RecognizerIntent
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.WriterException
+import com.google.zxing.qrcode.QRCodeWriter
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 import android.app.AlertDialog
 import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.webkit.CookieManager
-import android.webkit.URLUtil
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
+import android.webkit.*
+import android.widget.*
+import java.io.ByteArrayInputStream
 
-private const val WEB_HOME = "https://www.google.com/"
+private const val START = "https://awv.home/"
+private const val LIVE_TABS = 3
+private val ENGINES = listOf(
+    "Google" to "https://www.google.com/search?q=",
+    "DuckDuckGo" to "https://duckduckgo.com/?q=",
+    "Bing" to "https://www.bing.com/search?q=",
+)
+private class Tab(var url: String, var group: String = "", val secret: Boolean = false) {
+    var title = ""
+    val console = ArrayDeque<String>()
+    val requests = ArrayDeque<String>()
+    var web: WebView? = null
+    var state: Bundle? = null
+}
 
-/** Full web compatibility through Android System WebView (Chromium). */
+/** Daily browser on Android System WebView. The AWV engine stays in MainActivity. */
 class WebActivity : Activity() {
-    private lateinit var web: WebView
+    private val tabs = mutableListOf<Tab>()
+    private val recent = mutableListOf<Tab>()
+    private var current = 0
+    private val closed = mutableListOf<Tab>()
+    @Volatile private var developer = false
+    private var desktop = false
+    private var noHistory = false
+    private var immersive = false
+
+    private lateinit var root: FrameLayout
+    private lateinit var page: LinearLayout
+    private lateinit var holder: FrameLayout
+    private lateinit var top: LinearLayout
+    private lateinit var bottom: LinearLayout
     private lateinit var address: EditText
     private lateinit var progress: ProgressBar
-    private lateinit var page: LinearLayout
-    private lateinit var root: FrameLayout
-    private var fullscreen: View? = null
-    private var fullscreenDone: WebChromeClient.CustomViewCallback? = null
+    private lateinit var tabButton: Button
+    private var video: View? = null
+    private var videoDone: WebChromeClient.CustomViewCallback? = null
+
+    private val prefs by lazy { getSharedPreferences("awv", Context.MODE_PRIVATE) }
+    private val dark get() = when (prefs.getInt("theme_mode", 0)) {
+        1 -> false
+        2 -> true
+        else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun hex(light: String, night: String) = if (dark) night else light
+    private fun color(light: String, night: String) = Color.parseColor(hex(light, night))
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val savedTheme = getSharedPreferences("awv", Context.MODE_PRIVATE).getInt("theme_mode", 0)
+        setTheme(when (savedTheme) {
+            1 -> android.R.style.Theme_DeviceDefault_Light_NoActionBar
+            2 -> android.R.style.Theme_DeviceDefault_NoActionBar
+            else -> android.R.style.Theme_DeviceDefault_DayNight
+        })
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
-        web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.allowFileAccess = false
-        web.settings.allowContentAccess = false
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        developer = prefs.getBoolean("developer", false)
+        Native.command("init", filesDir.absolutePath)
+        // A private profile left over from a killed process is removed.
+        dropPrivateProfile()
+        buildUi()
+        val saved = prefs.getString("tabs", "").orEmpty().lines().filter { it.isNotBlank() }
+        saved.forEach { tabs.add(Tab(it.substringBefore('\t'), it.substringAfter('\t', ""))) }
+        if (tabs.isEmpty()) tabs.add(Tab(START))
+        show(prefs.getInt("current", 0).coerceIn(0, tabs.size - 1))
+        intent?.dataString?.let { open(it) }
+    }
+
+    private fun buildUi() {
+        val background = color("#F7F8FC", "#090B16")
+        val text = color("#151827", "#F3F5FF")
 
         address = EditText(this).apply {
             hint = "ابحث أو اكتب عنوانًا"
             setSingleLine()
+            setSelectAllOnFocus(true)
+            setTextColor(text)
+            setHintTextColor(Color.GRAY)
+            textSize = 15f
             imeOptions = EditorInfo.IME_ACTION_GO
+            this.background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(color("#FFFFFF", "#171B31"), color("#E8EDFF", "#202747"))
+            ).apply {
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), color("#C8D5FF", "#5550A8"))
+            }
+            setPadding(dp(18), dp(10), dp(18), dp(10))
             setOnEditorActionListener { _, _, _ ->
-                open(text.toString())
+                open(this.text.toString())
                 true
             }
         }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
-
-        web.webViewClient = object : WebViewClient() {
-            // Only web links are followed; app and file schemes are ignored.
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.url.scheme != "https" && request.url.scheme != "http"
-
-            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                if (!address.hasFocus()) address.setText(url)
+        val mic = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            this.text = "🎤"
+            setOnClickListener { voice() }
+        }
+        top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(9), dp(10), dp(8))
+            setBackgroundColor(color("#F1F3FF", "#0C1022"))
+            addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
+            addView(mic, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+        bottom = LinearLayout(this).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(4), dp(3), dp(4), dp(5))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(color("#E8ECFF", "#11152A"), color("#DDE4FF", "#080B18"))).apply {
+                cornerRadii = floatArrayOf(dp(20).toFloat(),dp(20).toFloat(),dp(20).toFloat(),dp(20).toFloat(),0f,0f,0f,0f)
+                setStroke(dp(1), color("#C6D2FF", "#333D73"))
             }
         }
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, value: Int) {
-                progress.progress = value
-                progress.visibility = if (value < 100) View.VISIBLE else View.GONE
-            }
-
-            // Full screen video.
-            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-                fullscreen = view
-                fullscreenDone = callback
-                page.visibility = View.GONE
-                root.addView(view)
-                window.decorView.systemUiVisibility =
-                    View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            }
-
-            override fun onHideCustomView() {
-                leaveFullscreen()
-            }
-        }
-        web.setDownloadListener { url, _, disposition, type, _ -> confirmDownload(url, disposition, type) }
-
-        val buttons = LinearLayout(this)
-        fun button(label: String, action: () -> Unit) {
-            val b = Button(this)
+        fun button(label: String, action: (View) -> Unit): Button {
+            val b = Button(this, null, android.R.attr.borderlessButtonStyle)
             b.text = label
-            b.setOnClickListener { action() }
-            buttons.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            b.textSize = 20f
+            b.setTextColor(color("#245FE5", "#8AA8FF"))
+            b.background = GradientDrawable().apply {
+                setColor(color("#FFFFFF", "#171D38"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), color("#D3DCFF", "#333F7A"))
+            }
+            b.setOnClickListener { action(it) }
+            bottom.addView(b, LinearLayout.LayoutParams(0, dp(52), 1f))
+            return b
         }
-        button("◀") { if (web.canGoBack()) web.goBack() }
-        button("▶") { if (web.canGoForward()) web.goForward() }
-        button("⌂") { open(WEB_HOME) }
-        button("↻") { web.reload() }
-        button("AWV") { startActivity(Intent(this, MainActivity::class.java)) }
+        button("❮") { web()?.let { if (it.canGoBack()) it.goBack() } }
+        button("❯") { web()?.let { if (it.canGoForward()) it.goForward() } }
+        button("⌂") { open(START) }
+        tabButton = button("❐") { showTabs() }
+        button("⋮") { showMenu(it) }
 
+        holder = FrameLayout(this)
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(address)
-            addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 8))
-            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(buttons)
+            setBackgroundColor(background)
+            addView(top)
+            addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+            addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(bottom)
         }
         root = FrameLayout(this)
         root.addView(page)
         setContentView(root)
-        open(WEB_HOME)
+    }
+
+    private fun web(): WebView? = tabs.getOrNull(current)?.web
+
+    private fun createWeb(tab: Tab): WebView {
+        val web = WebView(this)
+        // Must happen before the WebView loads anything.
+        if (tab.secret) WebViewCompat.setProfile(web, "private")
+        // Keep the platform renderer on its normal accelerated path. Avoid
+        // experimental flags that can increase memory or break site rendering.
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        web.settings.apply {
+            javaScriptEnabled = true // Required by modern sites; keep file access disabled.
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            builtInZoomControls = true
+            displayZoomControls = false
+            loadsImagesAutomatically = true
+            blockNetworkImage = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
+            // Keep media and popup behavior conservative; the platform renderer
+            // manages its own connection pool and resource cache.
+            mediaPlaybackRequiresUserGesture = true
+            if (android.os.Build.VERSION.SDK_INT >= 26) offscreenPreRaster = false
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+                WebViewCompat.setSafeBrowsingEnabled(web, true)
+            }
+        }
+        // Bound renderer priority: Android may reclaim a background renderer
+        // under memory pressure instead of allowing it to destabilize the app.
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+        }
+        applyMode(web)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.url.scheme != "https" && request.url.scheme != "http"
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url.toString()
+                if (developer) log(tab.requests, "${request.method} $url")
+                if (request.isForMainFrame) return null
+                val path = request.url.path.orEmpty()
+                val kind = when {
+                    path.endsWith(".js") -> "script"
+                    path.endsWith(".css") -> "stylesheet"
+                    else -> "other"
+                }
+                if (Native.command("blocks", "$url\n${tab.url}\n$kind") != "1") return null
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                tab.url = url
+                if (tab === tabs.getOrNull(current) && !address.hasFocus()) {
+                    address.setText(if (url == START) "" else url)
+                }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame && view === web()) {
+                    toast("تعذّر تحميل الصفحة: ${error.description}")
+                }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame && view === web() && response.statusCode >= 500) {
+                    toast("خطأ من الخادم: HTTP ${response.statusCode}")
+                }
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                tab.title = view.title.orEmpty()
+                if (!noHistory && !tab.secret && !isReserved(url)) remember("history", url, tab.title)
+                runScripts(view, url)
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, value: Int) {
+                if (view !== web()) return
+                progress.progress = value
+                progress.visibility = if (value < 100) View.VISIBLE else View.INVISIBLE
+            }
+
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                if (developer) log(tab.console, "${message.messageLevel()}: ${message.message()}")
+                return true
+            }
+
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                video = view
+                videoDone = callback
+                page.visibility = View.GONE
+                root.addView(view)
+                systemBars(false)
+            }
+
+            override fun onHideCustomView() = leaveVideo()
+        }
+        web.setDownloadListener { url, _, disposition, type, _ -> confirmDownload(url, disposition, type) }
+        return web
+    }
+
+    private fun applyMode(web: WebView) {
+        val mobile = WebSettings.getDefaultUserAgent(this)
+        web.settings.userAgentString = if (desktop) {
+            mobile.replace(Regex("\\(Linux;[^)]*\\)"), "(X11; Linux x86_64)").replace("Mobile ", "")
+        } else {
+            mobile
+        }
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = desktop
+    }
+
+    /** Shows a tab, keeping only a few WebViews alive to save memory. */
+    private fun show(index: Int) {
+        current = index
+        val tab = tabs[index]
+        val existing = tab.web
+        val web = existing ?: createWeb(tab)
+        if (existing == null) {
+            tab.web = web
+            if (tab.url == START) loadHome(web) else if (tab.state?.let { web.restoreState(it) } == null) web.loadUrl(tab.url)
+        }
+        holder.removeAllViews()
+        holder.addView(web)
+        recent.remove(tab)
+        recent.add(0, tab)
+        while (recent.size > LIVE_TABS) suspend(recent.removeAt(recent.size - 1))
+        address.setText(if (tab.url == START) "" else tab.url)
+        progress.visibility = View.INVISIBLE
+        tabButton.text = "❐ ${tabs.size}"
+    }
+
+    private fun suspend(tab: Tab) {
+        val web = tab.web ?: return
+        tab.state = Bundle().also { web.saveState(it) }
+        web.destroy()
+        tab.web = null
     }
 
     private fun open(input: String) {
         val text = input.trim()
+        if (text.isEmpty()) return
+        address.clearFocus()
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
+        val web = web() ?: return
+        if (text == START) {
+            tabs[current].url = START
+            address.setText("")
+            loadHome(web)
+            return
+        }
         val url = when {
             text.startsWith("https://") || text.startsWith("http://") -> text
             text.contains('.') && !text.contains(' ') -> "https://$text"
-            else -> "https://www.google.com/search?q=" + Uri.encode(text)
+            else -> ENGINES[prefs.getInt("engine", 0)].second + Uri.encode(text)
         }
-        address.clearFocus()
-        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
         address.setText(url)
         web.loadUrl(url)
+    }
+
+    private fun isReserved(url: String) = url.startsWith(START) || url.startsWith("data:") || url == "about:blank"
+
+    private fun entries(key: String): List<Pair<String, String>> =
+        prefs.getString(key, "").orEmpty().lines().filter { it.isNotBlank() }
+            .map { it.substringBefore('\t') to it.substringAfter('\t', "") }
+
+    private fun save(key: String, list: List<Pair<String, String>>) =
+        prefs.edit().putString(key, list.joinToString("\n") { "${it.first}\t${it.second}" }).apply()
+
+    private fun remember(key: String, url: String, title: String) {
+        val clean = title.replace('\n', ' ').replace('\t', ' ')
+        save(key, (listOf(url to clean) + entries(key).filter { it.first != url }).take(500))
+    }
+
+    private fun loadHome(web: WebView) {
+        fun links(list: List<Pair<String, String>>) = list.joinToString("") {
+            "<a class=site href=\"${TextUtils.htmlEncode(it.first)}\"><b>${TextUtils.htmlEncode(it.second.take(1))}</b><span>${TextUtils.htmlEncode(it.second.ifEmpty { it.first })}</span></a>"
+        }
+        val shortcuts = listOf(
+            "https://www.google.com/" to "Google", "https://m.youtube.com/" to "YouTube",
+            "https://x.com/" to "X", "https://ar.wikipedia.org/" to "Wikipedia",
+        )
+        val html = """<!doctype html><html dir=rtl><meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1">
+        <style>
+        *{box-sizing:border-box}body{margin:0;padding:22px 18px 34px;font-family:system-ui,sans-serif;background:${hex("#EEF1FF", "#080C1C")};color:${hex("#141A35", "#F3F5FF")};}
+        .hero{margin:4px 0 22px;padding:27px 18px 24px;text-align:center;border-radius:28px;background:linear-gradient(145deg,${hex("#FFFFFF", "#18244C")},${hex("#DCE5FF", "#11162E")});border:1px solid ${hex("#C8D6FF", "#354B91")};box-shadow:0 12px 32px #243c8730}
+        .logo{width:82px;height:82px;margin:0 auto 10px;border-radius:24px;background:linear-gradient(145deg,#101a48,#080d25);display:grid;place-items:center;box-shadow:0 8px 22px #4336bd55}
+        .logo svg{width:68px;height:68px}.brand{font-size:25px;font-weight:850;letter-spacing:-1px}.brand em{font-style:normal;background:linear-gradient(90deg,#168dff,#a34cff);-webkit-background-clip:text;color:transparent}
+        .tag{font-size:12px;color:${hex("#59658F", "#A9B5E7")};margin-top:5px;letter-spacing:1px}
+        .search{display:block;margin:18px 0 25px;padding:15px 18px;border-radius:30px;text-decoration:none;background:${hex("#FFFFFF", "#171D36")};border:1px solid ${hex("#C8D4FF", "#4655A0")};color:${hex("#69718F", "#AEB8E7")};box-shadow:0 5px 18px #253b8020}
+        h3{font-size:15px;margin:22px 3px 12px;color:${hex("#28345D", "#D9E0FF")}}
+        .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.site{min-width:0;text-decoration:none;color:inherit;text-align:center;padding:12px 3px;border-radius:18px;background:${hex("#FFFFFF", "#151B33")};border:1px solid ${hex("#D7DFFF", "#2C376B")};box-shadow:0 5px 14px #172a5915}
+        .site b{display:grid;place-items:center;width:42px;height:42px;margin:0 auto 8px;border-radius:15px;background:linear-gradient(145deg,#287fff,#7954ed);color:white;font-size:19px}.site span{display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .card{padding:15px;border-radius:19px;background:${hex("#FFFFFF", "#151B33")};border:1px solid ${hex("#D7DFFF", "#2C376B")};margin:9px 0}.card strong{color:${hex("#225FE2", "#8DAAFF")}}.muted{font-size:12px;color:${hex("#66708F", "#A4AED5")}}
+        </style><div class=hero><div class=logo><svg viewBox="0 0 100 100"><path d="M22 68 47 17Q52 7 61 20L84 72" fill="none" stroke="#dfe8ff" stroke-width="13" stroke-linecap="round"/><path d="M11 67Q42 89 79 43" fill="none" stroke="#168fff" stroke-width="11" stroke-linecap="round"/><path d="M51 19 77 74" fill="none" stroke="#a75aff" stroke-width="10" stroke-linecap="round"/></svg></div><div class=brand>April <em>Web View</em></div><div class=tag>FAST · PRIVATE · AD-FREE</div></div>
+        <a class=search href="https://www.google.com/">⌕　ابحث أو اكتب عنوان موقع</a>
+        <h3>مواقع سريعة</h3><div class=grid>${links(shortcuts)}</div>
+        <h3>الحماية والخصوصية</h3><div class=card><strong>◈　April Shield</strong><div class=muted>حماية التصفح مفعّلة حسب إعداداتك</div></div>
+        <h3>المفضلة</h3><div class=card>${links(entries("bookmarks").take(8)).ifEmpty { "<span class=muted>ستظهر المواقع التي تحفظها هنا</span>" }}</div>
+        <h3>زرتها مؤخرًا</h3><div class=card>${links(entries("history").take(6)).ifEmpty { "<span class=muted>لا توجد صفحات حديثة بعد</span>" }}</div>
+        <p class=muted style="text-align:center;margin-top:26px">April Web View · Browse smarter</p></html>"""
+        web.loadDataWithBaseURL(START, html, "text/html", "utf-8", START)
+    }
+
+    private fun newTab() {
+        val limit = if (prefs.getBoolean("keep_tabs", true)) 30 else 5
+        if (tabs.size >= limit) { toast("وصلت إلى الحد الأقصى: $limit تبويبات"); return }
+        tabs.add(Tab(START))
+        show(tabs.size - 1)
+    }
+
+    private fun closeTab(index: Int) {
+        val tab = tabs.removeAt(index)
+        recent.remove(tab)
+        holder.removeAllViews()
+        tab.web?.destroy()
+        tab.web = null
+        tab.state = null
+        if (!tab.secret) closed.add(tab) else if (tabs.none { it.secret }) dropPrivateProfile()
+        if (tabs.isEmpty()) tabs.add(Tab(START))
+        show((if (index < current) current - 1 else current).coerceIn(0, tabs.size - 1))
+    }
+
+    private fun showTabs() {
+        val order = tabs.indices.sortedBy { tabs[it].group }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setBackgroundColor(color("#F5F7FF", "#0B1022"))
+        }
+        var tabsDialog: AlertDialog? = null
+        val summary = TextView(this).apply {
+            text = "${tabs.size} تبويب مفتوح  ·  April Web View"
+            textSize = 13f
+            setTextColor(color("#5367A8", "#A7B6FF"))
+            setPadding(dp(4), dp(4), dp(4), dp(12))
+        }
+        panel.addView(summary)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        order.forEach { index ->
+            val tab = tabs[index]
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(8), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(color(if (index == current) "#E9EDFF" else "#FFFFFF", if (index == current) "#20294B" else "#171D35"))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), color(if (index == current) "#7775F5" else "#DCE3FF", if (index == current) "#7775F5" else "#303A69"))
+                }
+            }
+            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            details.addView(TextView(this).apply {
+                text = (if (tab.secret) "خاص · " else "") + tab.title.ifBlank { if (tab.url == START) "الرئيسية" else tab.url }
+                textSize = 14f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(color("#151B35", "#F2F4FF")); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            })
+            details.addView(TextView(this).apply {
+                text = tab.url; textSize = 10f; setTextColor(color("#68718F", "#A5AECF"))
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            })
+            card.addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val close = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "×"; textSize = 20f; setTextColor(color("#6552D9", "#B6A8FF"))
+                setOnClickListener { tabsDialog?.dismiss(); closeTab(index); showTabs() }
+            }
+            card.addView(close, LinearLayout.LayoutParams(dp(42), dp(42)))
+            card.setOnClickListener { tabsDialog?.dismiss(); show(index) }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(8); list.addView(card, lp)
+        }
+        val scroll = ScrollView(this).apply { addView(list) }
+        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)))
+        tabsDialog = AlertDialog.Builder(this)
+            .setTitle("التبويبات")
+            .setView(panel)
+            .setPositiveButton("تبويب جديد") { _, _ -> newTab() }
+            .setNeutralButton("خيارات") { _, _ -> tabOptions() }
+            .setNegativeButton("إغلاق الحالي") { _, _ -> closeTab(current) }
+            .show()
+    }
+
+    private fun choose(title: String, actions: List<Pair<String, () -> Unit>>) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
+    }
+
+    private fun prompt(title: String, initial: String, done: (String) -> Unit) {
+        val field = EditText(this)
+        field.setText(initial)
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(field)
+            .setPositiveButton(android.R.string.ok) { _, _ -> done(field.text.toString()) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun tabOptions() = choose("خيارات التبويب", listOf(
+        "تبويب خاص جديد" to { newPrivateTab() },
+        "تكرار" to {
+            val tab = tabs[current]
+            if (!tab.secret) {
+                tabs.add(Tab(tab.url, tab.group))
+                show(tabs.size - 1)
+            }
+        },
+        "تعيين مجموعة" to { prompt("اسم المجموعة", tabs[current].group) { tabs[current].group = it.replace('\t', ' ').trim() } },
+        "إغلاق التبويبات الأخرى" to {
+            val keep = tabs[current]
+            tabs.filter { it !== keep }.forEach { closeTab(tabs.indexOf(it)) }
+        },
+        "استعادة آخر تبويب مغلق" to {
+            val tab = closed.removeLastOrNull()
+            if (tab == null) toast("لا يوجد") else {
+                tabs.add(tab)
+                show(tabs.size - 1)
+            }
+        },
+    ))
+
+    private fun newPrivateTab() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            toast("WebView على جهازك لا يدعم العزل الخاص. حدّث Android System WebView")
+            return
+        }
+        tabs.add(Tab(START, secret = true))
+        show(tabs.size - 1)
+    }
+
+    private fun dropPrivateProfile() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+        try {
+            ProfileStore.getInstance().deleteProfile("private")
+        } catch (e: IllegalStateException) {
+            // Still in use; it is deleted at the next start.
+        }
+    }
+
+    private fun voice() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        try {
+            startActivityForResult(intent, 1)
+        } catch (e: ActivityNotFoundException) {
+            toast("لا يوجد تطبيق للتعرف على الصوت")
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 1 || resultCode != RESULT_OK) return
+        data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { open(it) }
+    }
+
+    private fun showQr(url: String) {
+        val size = 600
+        val matrix = try {
+            QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, size, size)
+        } catch (e: WriterException) {
+            toast("الرابط طويل جدًا")
+            return
+        }
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+        for (x in 0 until size) for (y in 0 until size) {
+            bitmap.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+        }
+        val image = ImageView(this)
+        image.setImageBitmap(bitmap)
+        image.adjustViewBounds = true
+        AlertDialog.Builder(this).setView(image).setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    // Extensions: user scripts run in the page, on addresses containing "match".
+    private fun scripts(): JSONArray = JSONArray(prefs.getString("scripts", "[]"))
+
+    private fun saveScripts(list: JSONArray) = prefs.edit().putString("scripts", list.toString()).apply()
+
+    private fun runScripts(web: WebView, url: String) {
+        if (isReserved(url)) return
+        val list = scripts()
+        for (i in 0 until list.length()) {
+            val script = list.getJSONObject(i)
+            if (script.getBoolean("on") && url.contains(script.getString("match"))) {
+                web.evaluateJavascript("(function(){${script.getString("code")}\n})()", null)
+            }
+        }
+    }
+
+    private fun showExtensions() {
+        val list = scripts()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(color("#F5F7FF", "#0B1022"))
+        }
+        panel.addView(TextView(this).apply {
+            text = "إضافات المستخدم · User Scripts"
+            textSize = 13f; setTextColor(color("#5367A8", "#A7B6FF"))
+            setPadding(dp(4), dp(4), dp(4), dp(12))
+        })
+        var extensionsDialog: AlertDialog? = null
+        val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (i in 0 until list.length()) {
+            val item = list.getJSONObject(i)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), color("#DCE3FF", "#303A69"))
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = (if (item.optBoolean("on")) "●  " else "○  ") + item.optString("name", "إضافة")
+                textSize = 15f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(color("#151B35", "#F2F4FF"))
+            })
+            card.addView(TextView(this).apply {
+                text = "تعمل على: " + item.optString("match")
+                textSize = 11f; setTextColor(color("#68718F", "#A5AECF"))
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            })
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun action(label: String, callback: () -> Unit) {
+                actions.addView(Button(this@WebActivity, null, android.R.attr.borderlessButtonStyle).apply {
+                    text = label; textSize = 11f; setTextColor(color("#5542D4", "#B6A8FF"))
+                    setOnClickListener { callback() }
+                }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            }
+            action(if (item.optBoolean("on")) "إيقاف" else "تشغيل") {
+                item.put("on", !item.optBoolean("on")); saveScripts(list); extensionsDialog?.dismiss(); showExtensions()
+            }
+            action("تعديل") { extensionsDialog?.dismiss(); prompt("كود الإضافة", item.optString("code")) { item.put("code", it); saveScripts(list); showExtensions() } }
+            action("حذف") { list.remove(i); saveScripts(list); extensionsDialog?.dismiss(); showExtensions() }
+            card.addView(actions)
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(8); items.addView(card, lp)
+        }
+        if (list.length() == 0) items.addView(TextView(this).apply {
+            text = "لا توجد إضافات بعد. يمكنك إضافة سكربت موثوق يعمل على مواقع تحددها."
+            textSize = 13f; setTextColor(color("#68718F", "#A5AECF")); setPadding(dp(8), dp(18), dp(8), dp(18))
+        })
+        panel.addView(ScrollView(this).apply { addView(items) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)))
+        extensionsDialog = AlertDialog.Builder(this)
+            .setTitle("April · الإضافات")
+            .setView(panel)
+            .setPositiveButton("إضافة") { _, _ -> addExtension() }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun addExtension() = prompt("اسم الإضافة", "") { name ->
+        prompt("تعمل على العناوين التي تحتوي", "https://") { match ->
+            prompt("كود JavaScript", "") { code ->
+                AlertDialog.Builder(this)
+                    .setTitle("تأكيد التثبيت")
+                    .setMessage("سيقرأ هذا الكود ويغيّر كل ما في الصفحات المطابقة، بما فيها ما تكتبه. ثبّت فقط ما تفهمه.")
+                    .setPositiveButton("تثبيت") { _, _ ->
+                        val script = JSONObject().put("name", name).put("match", match).put("code", code).put("on", true)
+                        if (match.isNotBlank()) saveScripts(scripts().put(script))
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+    }
+
+    // Developer tools. Requests and console lines are recorded only in developer mode.
+    private fun log(list: ArrayDeque<String>, line: String) = synchronized(list) {
+        list.addLast(line.take(500))
+        if (list.size > 200) list.removeFirst()
+    }
+
+    private fun showText(title: String, body: String) {
+        val view = TextView(this)
+        view.text = body.ifEmpty { "لا شيء" }
+        view.textDirection = View.TEXT_DIRECTION_LTR
+        view.setTextIsSelectable(true)
+        view.setPadding(dp(16), dp(8), dp(16), dp(8))
+        val scroll = ScrollView(this)
+        scroll.addView(view)
+        AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    /** Runs JavaScript in the page and shows the result as text. */
+    private fun evaluate(title: String, code: String) {
+        web()?.evaluateJavascript(code) { json ->
+            val value = JSONTokener(json ?: "null").nextValue()
+            showText(title, value.toString().take(50000))
+        }
+    }
+
+    private fun developerTools() {
+        val tab = tabs[current]
+        choose("أدوات المطوّر", listOf(
+            "Console" to { showText("Console", synchronized(tab.console) { tab.console.joinToString("\n") }) },
+            "تنفيذ JavaScript" to { prompt("JavaScript", "") { evaluate("النتيجة", it) } },
+            "طلبات الشبكة" to { showText("الشبكة", synchronized(tab.requests) { tab.requests.joinToString("\n\n") }) },
+            "شجرة DOM" to {
+                evaluate("DOM", "(function w(n,d){if(d>6)return '';var s='  '.repeat(d)+n.tagName.toLowerCase()+(n.id?'#'+n.id:'')+'\\n';for(var c of n.children)s+=w(c,d+1);return s})(document.documentElement,0)")
+            },
+            "مصدر الصفحة" to { evaluate("المصدر", "document.documentElement.outerHTML") },
+            "معلومات الصفحة" to {
+                evaluate("معلومات", "[location.href,document.title,document.characterSet,innerWidth+'x'+innerHeight,'load ms: '+Math.round(performance.timing.loadEventEnd-performance.timing.navigationStart),navigator.userAgent].join('\\n')")
+            },
+        ))
+    }
+
+    private fun showList(title: String, key: String) {
+        val list = entries(key)
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(list.map { it.second.ifEmpty { it.first } }.toTypedArray()) { _, i ->
+                AlertDialog.Builder(this)
+                    .setMessage(list[i].first)
+                    .setPositiveButton("فتح") { _, _ -> open(list[i].first) }
+                    .setNegativeButton("حذف") { _, _ -> save(key, list.filterIndexed { n, _ -> n != i }) }
+                    .show()
+            }
+            .setNegativeButton("مسح الكل") { _, _ -> save(key, emptyList()) }
+            .show()
+    }
+
+    private fun findInPage() {
+        val field = EditText(this).apply {
+            hint = "ابحث داخل الصفحة"
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("بحث في الصفحة")
+            .setView(field)
+            .setPositiveButton("التالي") { _, _ ->
+                web()?.findAllAsync(field.text.toString())
+                web()?.setFindListener { active, total, _ ->
+                    if (total > 0) toast("النتيجة $active من $total") else toast("لا توجد نتائج")
+                }
+            }
+            .setNeutralButton("السابق") { _, _ -> web()?.findNext(false) }
+            .setNegativeButton("إغلاق") { _, _ -> web()?.clearMatches() }
+            .show()
+    }
+
+    private fun toggleReaderMode() {
+        val script = """(function(){
+          const old=document.getElementById('__awv_reader');
+          if(old){old.remove();document.documentElement.style.overflow='';return 'تم إيقاف وضع القراءة';}
+          const article=document.querySelector('article')||document.querySelector('main')||document.body;
+          const clone=article.cloneNode(true);
+          clone.querySelectorAll('script,style,nav,header,footer,button,form,iframe,video,svg').forEach(e=>e.remove());
+          const box=document.createElement('div');box.id='__awv_reader';
+          Object.assign(box.style,{position:'fixed',inset:'0',zIndex:'2147483647',overflow:'auto',background:'#faf8f2',color:'#202124',padding:'min(7vw,32px)',font:'19px/1.8 sans-serif'});
+          const title=document.createElement('h2');title.textContent=document.title;box.append(title,clone);document.body.append(box);return 'تم تفعيل وضع القراءة';
+        })()"""
+        web()?.evaluateJavascript(script) { result ->
+            toast(if (result?.contains("إيقاف") == true) "وضع القراءة" else "وضع القراءة")
+        }
+    }
+
+    private fun saveOfflineCopy() {
+        val currentWeb = web() ?: return
+        val safeName = (tabs[current].title.ifBlank { "april-page" })
+            .replace(Regex("[^A-Za-z0-9._-]"), "_").take(48).ifBlank { "april-page" }
+        val directory = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
+        val target = java.io.File(directory, "$safeName-${System.currentTimeMillis()}.mhtml")
+        currentWeb.saveWebArchive(target.absolutePath, false) { path ->
+            runOnUiThread {
+                if (path != null) toast("حُفظت نسخة الصفحة داخل ملفات April")
+                else toast("تعذّر حفظ الصفحة")
+            }
+        }
+    }
+
+    private fun level() = Native.command("level", "")?.toIntOrNull() ?: 1
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private fun showMenu(anchor: View) {
+        val actions = listOf<Pair<String, () -> Unit>>(
+            "تحديث" to { if (tabs[current].url == START) open(START) else web()?.reload() ?: Unit },
+            "إيقاف التحميل" to { web()?.stopLoading() ?: Unit },
+            "بحث داخل الصفحة" to { findInPage() },
+            "وضع القراءة" to { toggleReaderMode() },
+            "حفظ الصفحة دون اتصال" to { saveOfflineCopy() },
+            "إضافة للمفضلة" to {
+                val tab = tabs[current]
+                if (!isReserved(tab.url)) {
+                    remember("bookmarks", tab.url, tab.title)
+                    toast("أُضيفت")
+                }
+            },
+            "المفضلة" to { showList("المفضلة", "bookmarks") },
+            "السجل" to { showList("السجل", "history") },
+            "التنزيلات" to { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) },
+            "مشاركة الرابط" to {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tabs[current].url)
+                startActivity(Intent.createChooser(send, null))
+            },
+            "نسخ الرابط" to {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("url", tabs[current].url))
+            },
+            (if (desktop) "وضع الهاتف" else "وضع سطح المكتب") to {
+                desktop = !desktop
+                tabs.forEach { t -> t.web?.let { applyMode(it) } }
+                web()?.reload()
+                Unit
+            },
+            "ملء الشاشة" to {
+                immersive = true
+                top.visibility = View.GONE
+                bottom.visibility = View.GONE
+                systemBars(false)
+                toast("زر الرجوع للخروج")
+            },
+            "الحماية: " + listOf("متوقفة", "عادية", "صارمة")[level()] to {
+                Native.command("level", ((level() + 1) % 3).toString())
+                web()?.reload()
+                Unit
+            },
+            "استثناء هذا الموقع (محظور: ${Native.command("blocked", "")})" to {
+                Native.command("allow", tabs[current].url)
+                web()?.reload()
+                Unit
+            },
+            "تحديث قوائم الحظر" to {
+                toast("جارٍ التحديث…")
+                Thread {
+                    val message = Native.command("update", "").orEmpty()
+                    runOnUiThread { toast(message) }
+                }.start()
+            },
+            "رمز QR" to { showQr(tabs[current].url) },
+            "الإعدادات" to { showSettings() },
+            "الإضافات" to { showExtensions() },
+            "أدوات المطوّر" to {
+                if (developer) developerTools() else toast("فعّل وضع المطوّر أولًا")
+            },
+            (if (developer) "إيقاف وضع المطوّر" else "تفعيل وضع المطوّر") to {
+                developer = !developer
+                prefs.edit().putBoolean("developer", developer).apply()
+            },
+            (if (noHistory) "تشغيل السجل" else "إيقاف حفظ السجل") to { noHistory = !noHistory },
+            "محرك البحث: " + ENGINES[prefs.getInt("engine", 0)].first to {
+                prefs.edit().putInt("engine", (prefs.getInt("engine", 0) + 1) % ENGINES.size).apply()
+            },
+            "مسح بيانات التصفح" to {
+                save("history", emptyList())
+                CookieManager.getInstance().removeAllCookies(null)
+                WebStorage.getInstance().deleteAllData()
+                web()?.clearCache(true)
+                toast("تم المسح")
+            },
+            "محرّك AWV" to { startActivity(Intent(this, MainActivity::class.java)) },
+        )
+        val menu = PopupMenu(this, anchor)
+        actions.forEachIndexed { i, action -> menu.menu.add(0, i, i, action.first) }
+        menu.setOnMenuItemClickListener {
+            actions[it.itemId].second()
+            true
+        }
+        menu.show()
+    }
+
+    /** Branded settings panel. Preferences are persisted and applied immediately where possible. */
+    private fun showSettings() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setBackgroundColor(color("#F5F7FF", "#0B1022"))
+        }
+        fun heading(text: String) {
+            panel.addView(TextView(this).apply {
+                this.text = text
+                textSize = 14f
+                setTextColor(color("#5367A8", "#9DAEFF"))
+                setPadding(0, dp(16), 0, dp(6))
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+        }
+        fun row(title: String, subtitle: String, checked: Boolean, changed: (Boolean) -> Unit) {
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(10), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), color("#E0E6FF", "#303A69"))
+                }
+            }
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(color("#151B35", "#F2F4FF")); typeface = android.graphics.Typeface.DEFAULT_BOLD })
+            labels.addView(TextView(this).apply { text = subtitle; textSize = 11f; setTextColor(color("#68718F", "#A5AECF")) })
+            line.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(Switch(this).apply { isChecked = checked; setOnCheckedChangeListener { _, value -> changed(value) } })
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(8)
+            panel.addView(line, lp)
+        }
+        heading("المظهر")
+        val themeNames = arrayOf("حسب النظام", "فاتح", "داكن")
+        val themeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val themeValue = prefs.getInt("theme_mode", 0)
+        themeNames.forEachIndexed { index, name ->
+            themeGroup.addView(RadioButton(this).apply {
+                text = name; id = View.generateViewId(); isChecked = index == themeValue
+                setTextColor(color("#18203D", "#F1F3FF")); tag = index
+            })
+        }
+        themeGroup.setOnCheckedChangeListener { group, checkedId ->
+            val selected = group.findViewById<RadioButton>(checkedId)?.tag as? Int ?: 0
+            prefs.edit().putInt("theme_mode", selected).apply()
+            toast("سيُطبّق المظهر عند إعادة فتح التطبيق")
+        }
+        panel.addView(themeGroup)
+        heading("الخصوصية والحماية")
+        row("حفظ سجل التصفح", "إيقافه يمنع تسجيل الصفحات الجديدة", !noHistory) { noHistory = !it }
+        row("حماية التتبع والإعلانات", "مستوى الحماية الحالي: ${listOf("متوقفة", "عادية", "صارمة")[level()]}", level() > 0) {
+            Native.command("level", if (it) "2" else "0")
+            web()?.reload()
+        }
+        row("التصفح بصفة سطح المكتب", "طلب نسخة سطح المكتب من المواقع", desktop) {
+            desktop = it; tabs.forEach { tab -> tab.web?.let(::applyMode) }; web()?.reload()
+        }
+        row("أدوات المطوّر", "إظهار أدوات التشخيص وسجل الشبكة", developer) {
+            developer = it; prefs.edit().putBoolean("developer", it).apply()
+        }
+        heading("التصفح")
+        val engineLabel = TextView(this).apply {
+            text = "محرك البحث: ${ENGINES[prefs.getInt("engine", 0)].first}  ·  اضغط للتغيير"
+            textSize = 14f; setTextColor(color("#18203D", "#F1F3FF")); setPadding(dp(14), dp(15), dp(14), dp(15))
+            background = GradientDrawable().apply { setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat() }
+            setOnClickListener {
+                val next = (prefs.getInt("engine", 0) + 1) % ENGINES.size
+                prefs.edit().putInt("engine", next).apply(); text = "محرك البحث: ${ENGINES[next].first}  ·  اضغط للتغيير"
+            }
+        }
+        panel.addView(engineLabel)
+        row("السماح حتى 30 تبويباً", "عند الإيقاف يصبح الحد الأقصى 5 تبويبات", prefs.getBoolean("keep_tabs", true)) {
+            prefs.edit().putBoolean("keep_tabs", it).apply()
+        }
+        heading("البيانات")
+        val clear = Button(this).apply {
+            text = "مسح سجل التصفح وملفات الارتباط وذاكرة التخزين المؤقت"
+            setTextColor(color("#FFFFFF", "#FFFFFF"))
+            background = GradientDrawable().apply { setColor(color("#6552D9", "#5542D4")); cornerRadius = dp(16).toFloat() }
+            setOnClickListener {
+                AlertDialog.Builder(this@WebActivity).setTitle("مسح بيانات التصفح؟")
+                    .setMessage("سيتم مسح السجل وملفات الارتباط وبيانات المواقع وذاكرة التخزين المؤقت.")
+                    .setNegativeButton("إلغاء", null).setPositiveButton("مسح") { _, _ ->
+                        save("history", emptyList()); CookieManager.getInstance().removeAllCookies(null)
+                        WebStorage.getInstance().deleteAllData(); tabs.forEach { it.web?.clearCache(true) }
+                        toast("تم مسح بيانات التصفح")
+                    }.show()
+            }
+        }
+        panel.addView(clear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        val scroll = ScrollView(this).apply { addView(panel) }
+        AlertDialog.Builder(this)
+            .setTitle("April Web View  ·  الإعدادات")
+            .setView(scroll)
+            .setPositiveButton("تم", null)
+            .show()
     }
 
     private fun confirmDownload(url: String, disposition: String?, type: String?) {
@@ -143,36 +976,57 @@ class WebActivity : Activity() {
             .show()
     }
 
-    private fun leaveFullscreen() {
-        val view = fullscreen ?: return
-        fullscreen = null
+    @Suppress("DEPRECATION")
+    private fun systemBars(visible: Boolean) {
+        window.decorView.systemUiVisibility = if (visible) View.SYSTEM_UI_FLAG_VISIBLE else
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+    }
+
+    private fun leaveVideo() {
+        val view = video ?: return
+        video = null
         root.removeView(view)
         page.visibility = View.VISIBLE
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-        fullscreenDone?.onCustomViewHidden()
+        systemBars(!immersive)
+        videoDone?.onCustomViewHidden()
     }
 
     @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        val web = web()
         when {
-            fullscreen != null -> leaveFullscreen()
-            web.canGoBack() -> web.goBack()
+            video != null -> leaveVideo()
+            immersive -> {
+                immersive = false
+                top.visibility = View.VISIBLE
+                bottom.visibility = View.VISIBLE
+                systemBars(true)
+            }
+            web != null && web.canGoBack() -> web.goBack()
             else -> super.onBackPressed()
         }
     }
 
     override fun onPause() {
-        web.onPause()
+        if (!noHistory) {
+            val kept = tabs.filter { !it.secret }
+            val index = kept.indexOf(tabs.getOrNull(current)).coerceAtLeast(0)
+            prefs.edit().putString("tabs", kept.joinToString("\n") { "${it.url}\t${it.group}" })
+                .putInt("current", index).apply()
+        }
+        web()?.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        web()?.onResume()
     }
 
     override fun onDestroy() {
-        web.destroy()
+        holder.removeAllViews()
+        tabs.forEach { it.web?.destroy() }
         super.onDestroy()
     }
 }

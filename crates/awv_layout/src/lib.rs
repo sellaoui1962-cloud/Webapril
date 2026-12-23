@@ -2,7 +2,7 @@
 //! the document.
 
 use awv_css::{
-    Align, Border, BorderStyle, ComputedStyle, Display, Justify, Length, LineHeight, StyleTree,
+    Align, Border, BorderStyle, ComputedStyle, Display, Float, Justify, Length, LineHeight, StyleTree,
 };
 use awv_dom::{Document, NodeData, NodeId};
 use std::collections::HashMap;
@@ -173,6 +173,34 @@ fn line_height(style: &ComputedStyle) -> f32 {
     }
 }
 
+/// Floated boxes of one block: border box and whether it floats right.
+type Floats = Vec<(Rect, bool)>;
+
+/// Space taken on the left and right of `area` by floats at height `y`.
+fn insets(floats: &[(Rect, bool)], area: &Rect, y: f32) -> (f32, f32) {
+    let (mut left, mut right) = (0.0f32, 0.0f32);
+    for (r, is_right) in floats {
+        if y >= r.y && y < r.y + r.height {
+            if *is_right {
+                right = right.max(area.x + area.width - r.x);
+            } else {
+                left = left.max(r.x + r.width - area.x);
+            }
+        }
+    }
+    (left, right)
+}
+
+fn floats_bottom(floats: &[(Rect, bool)], start: f32) -> f32 {
+    floats.iter().fold(start, |b, (r, _)| b.max(r.y + r.height))
+}
+
+fn shift(b: &mut LayoutBox, dy: f32) {
+    b.content.y += dy;
+    b.text.iter_mut().for_each(|f| f.rect.y += dy);
+    b.children.iter_mut().for_each(|c| shift(c, dy));
+}
+
 enum Item<'a> {
     Word {
         node: NodeId,
@@ -291,6 +319,9 @@ impl<'a> Engine<'a> {
         if self.doc.tag_name(node) == Some("img") {
             self.collect(node, style, &mut inline, depth);
         }
+        let mut floats: Floats = Vec::new();
+        // Absolute boxes with the position they would have had.
+        let mut positioned = Vec::new();
         // Flex items, or a run of inline-blocks, waiting to be placed in a row.
         let flex = style.display == Display::Flex;
         let mut row = Vec::new();
@@ -299,6 +330,18 @@ impl<'a> Engine<'a> {
                 let child_style = self.style(child);
                 if child_style.is_some_and(|s| s.display == Display::None) {
                     continue;
+                }
+                if let Some(s) = child_style {
+                    if s.out_of_flow {
+                        positioned.push((child, s, cursor));
+                        continue;
+                    }
+                    if s.float != Float::None && !flex {
+                        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style, &floats);
+                        cursor += std::mem::take(&mut previous_margin);
+                        self.float(child, s, &mut result, cursor, &mut floats, depth);
+                        continue;
+                    }
                 }
                 let is_text = matches!(
                     self.doc.node(child).map(|n| n.data()),
@@ -311,7 +354,7 @@ impl<'a> Engine<'a> {
                     child_style.is_some_and(|s| s.display == Display::InlineBlock)
                 };
                 if item {
-                    self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style);
+                    self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style, &floats);
                     row.push(child);
                     continue;
                 }
@@ -319,15 +362,25 @@ impl<'a> Engine<'a> {
                     continue;
                 }
                 if !row.is_empty() {
-                    cursor += std::mem::take(&mut previous_margin);
+                    cursor = floats_bottom(&floats, cursor + std::mem::take(&mut previous_margin));
                     self.row(&mut row, style, &mut result, &mut cursor, depth);
                 }
                 match child_style {
                     Some(s) if self.is_block(child) => {
-                        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style);
+                        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style, &floats);
                         let gap = collapse(previous_margin, resolve(s.margin.top, width));
-                        let x = result.content.x;
-                        let laid = self.block(child, s, x, cursor + gap, width, false, depth + 1);
+                        let mut top = cursor + gap;
+                        if s.clear {
+                            top = floats_bottom(&floats, top);
+                        }
+                        let (mut l, mut r) = insets(&floats, &result.content, top);
+                        // Too narrow beside the floats: go below them.
+                        if width - l - r < width * 0.4 {
+                            top = floats_bottom(&floats, top);
+                            (l, r) = (0.0, 0.0);
+                        }
+                        let x = result.content.x + l;
+                        let laid = self.block(child, s, x, top, width - l - r, false, depth + 1);
                         let r = laid.border_box();
                         cursor = r.y + r.height;
                         previous_margin = laid.margin.bottom;
@@ -338,15 +391,46 @@ impl<'a> Engine<'a> {
             }
         }
         if !row.is_empty() {
-            cursor += std::mem::take(&mut previous_margin);
+            cursor = floats_bottom(&floats, cursor + std::mem::take(&mut previous_margin));
             self.row(&mut row, style, &mut result, &mut cursor, depth);
         }
-        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style);
+        self.flush(&mut inline, &mut result, &mut cursor, &mut previous_margin, style, &floats);
+        let natural = (floats_bottom(&floats, cursor + previous_margin) - result.content.y).max(0.0);
         result.content.height = match style.height {
-            Length::Px(h) => h,
+            Length::Px(h) if h <= 1.0 => h.max(0.0),
+            // A minimum, so that overflow never covers what follows.
+            Length::Px(h) => h.max(natural),
             // Percentage heights are not supported and behave as auto.
-            _ => (cursor + previous_margin - result.content.y).max(0.0),
+            _ => natural,
         };
+        for (child, s, static_top) in positioned {
+            let tiny = |l| matches!(l, Length::Px(v) if v <= 1.0);
+            if tiny(s.width) || tiny(s.height) {
+                continue;
+            }
+            let area = result.content;
+            let outer = self.preferred(child, style, area.width, depth + 1).min(area.width);
+            let o = s.offsets;
+            let x = if o.left != Length::Auto {
+                area.x + resolve(o.left, area.width)
+            } else if o.right != Length::Auto {
+                area.x + area.width - outer - resolve(o.right, area.width)
+            } else {
+                area.x
+            };
+            let top = if o.top != Length::Auto {
+                area.y + resolve(o.top, area.height)
+            } else {
+                static_top
+            };
+            let mut laid = self.block(child, s, x, top, outer, true, depth + 1);
+            if o.top == Length::Auto && o.bottom != Length::Auto {
+                let wanted = area.y + area.height - resolve(o.bottom, area.height);
+                let now = laid.border_box();
+                shift(&mut laid, wanted - now.y - now.height);
+            }
+            result.children.push(laid);
+        }
         result
     }
 
@@ -430,6 +514,7 @@ impl<'a> Engine<'a> {
         cursor: &mut f32,
         previous_margin: &mut f32,
         style: &ComputedStyle,
+        floats: &[(Rect, bool)],
     ) {
         let items = std::mem::take(inline).items;
         if items.is_empty() {
@@ -487,14 +572,15 @@ impl<'a> Engine<'a> {
                     if line.is_empty() {
                         *cursor += height;
                     } else {
-                        self.place_line(&line, target, cursor, style);
+                        self.place_line(&line, target, cursor, style, floats);
                         line.clear();
                         used = 0.0;
                     }
                 }
                 Item::Word { width, space, .. } => {
-                    if !line.is_empty() && used + space + width > available {
-                        self.place_line(&line, target, cursor, style);
+                    let (l, r) = insets(floats, &target.content, *cursor);
+                    if !line.is_empty() && used + space + width > available - l - r {
+                        self.place_line(&line, target, cursor, style, floats);
                         line.clear();
                         used = 0.0;
                     }
@@ -508,7 +594,7 @@ impl<'a> Engine<'a> {
             }
         }
         if !line.is_empty() {
-            self.place_line(&line, target, cursor, style);
+            self.place_line(&line, target, cursor, style, floats);
         }
     }
 
@@ -519,6 +605,7 @@ impl<'a> Engine<'a> {
         target: &mut LayoutBox,
         cursor: &mut f32,
         block: &ComputedStyle,
+        floats: &[(Rect, bool)],
     ) {
         let rtl = block.rtl;
         // The line as one logical string, remembering where each part came from.
@@ -566,13 +653,15 @@ impl<'a> Engine<'a> {
                         continue;
                     }
                     match word {
-                        Some((node, _, Some(width))) => {
-                            inside.push((Some((*node, String::new(), Some(*own))), *width));
+                        Some((node, style, Some(width))) => {
+                            let shown = style.visible && !style.transparent;
+                            inside.push((shown.then(|| (*node, String::new(), Some(*own))), *width));
                         }
                         Some((node, style, None)) => {
                             let text = joined[start..end].to_string();
                             let width = self.measurer.width(&text, style);
-                            inside.push((Some((*node, text, None)), width));
+                            let shown = style.visible && !style.transparent;
+                            inside.push((shown.then_some((*node, text, None)), width));
                         }
                         None => inside.push((None, *space)),
                     }
@@ -586,8 +675,10 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        let free = target.content.width - total;
+        let (l, r) = insets(floats, &target.content, *cursor);
+        let free = target.content.width - l - r - total;
         let mut x = target.content.x
+            + l
             + match block.align {
                 Align::Left => 0.0,
                 Align::Right => free,
@@ -752,7 +843,7 @@ impl<'a> Engine<'a> {
                         let mut inline = Inline::default();
                         self.collect(id, style, &mut inline, depth + 1);
                         let mut end = *cursor;
-                        self.flush(&mut inline, &mut text, &mut end, &mut 0.0, style);
+                        self.flush(&mut inline, &mut text, &mut end, &mut 0.0, style, &[]);
                         text.content.height = end - *cursor;
                         text
                     }
@@ -785,5 +876,43 @@ impl<'a> Engine<'a> {
             (None, Some(h)) => (h / ratio.unwrap_or(1.0), h),
             (None, None) => natural,
         }
+    }
+
+    /// Lays out a floated child at the side of `target`.
+    fn float(
+        &self,
+        id: NodeId,
+        s: &'a ComputedStyle,
+        target: &mut LayoutBox,
+        top: f32,
+        floats: &mut Floats,
+        depth: usize,
+    ) {
+        let area = target.content;
+        let width = (self.preferred(id, s, area.width, depth + 1) + 0.5).min(area.width);
+        let mut y = top + resolve(s.margin.top, area.width);
+        let (mut l, mut r) = insets(floats, &area, y);
+        if l + r + width > area.width {
+            y = floats_bottom(floats, y);
+            (l, r) = (0.0, 0.0);
+        }
+        let right = s.float == Float::Right;
+        let x = if right {
+            area.x + area.width - r - width
+        } else {
+            area.x + l
+        };
+        let laid = self.block(id, s, x, y, width, true, depth + 1);
+        let b = laid.border_box();
+        floats.push((
+            Rect {
+                x,
+                y,
+                width,
+                height: b.height + laid.margin.bottom,
+            },
+            right,
+        ));
+        target.children.push(laid);
     }
 }

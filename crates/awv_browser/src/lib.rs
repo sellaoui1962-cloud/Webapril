@@ -1,7 +1,10 @@
 //! Address handling, history and page loading.
 
 pub mod images;
+mod store;
 
+use awv_adblock::Kind;
+pub use store::command;
 use url::Url;
 
 pub const HOME: &str = "awv:home";
@@ -69,6 +72,11 @@ impl History {
         }
     }
 
+    pub fn current(&self) -> Option<&str> {
+        let i = self.position.checked_sub(1)?;
+        self.entries.get(i).map(String::as_str)
+    }
+
     pub fn can_back(&self) -> bool {
         self.position > 1
     }
@@ -92,6 +100,82 @@ impl History {
     }
 }
 
+const MAX_TABS: usize = 20;
+
+/// Open tabs, each with its own history. There is always at least one.
+pub struct Tabs {
+    list: Vec<History>,
+    active: usize,
+}
+
+impl Default for Tabs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Tabs {
+    pub const fn new() -> Tabs {
+        Tabs {
+            list: Vec::new(),
+            active: 0,
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.list.len().max(1)
+    }
+
+    pub fn active(&self) -> usize {
+        self.active
+    }
+
+    /// The history of the active tab.
+    pub fn history(&mut self) -> &mut History {
+        if self.list.is_empty() {
+            self.list.push(History::new());
+        }
+        &mut self.list[self.active]
+    }
+
+    /// Opens and selects a tab. Returns false at the limit.
+    pub fn open(&mut self) -> bool {
+        self.history();
+        if self.list.len() >= MAX_TABS {
+            return false;
+        }
+        self.list.push(History::new());
+        self.active = self.list.len() - 1;
+        true
+    }
+
+    pub fn select(&mut self, index: usize) {
+        if index < self.list.len() {
+            self.active = index;
+        }
+    }
+
+    /// Closes a tab; closing the only one leaves a fresh tab.
+    pub fn close(&mut self, index: usize) {
+        if index >= self.list.len() {
+            return;
+        }
+        self.list.remove(index);
+        if index < self.active || self.active >= self.list.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        self.history();
+    }
+
+    /// The address shown by a tab.
+    pub fn address(&self, index: usize) -> &str {
+        self.list
+            .get(index)
+            .and_then(History::current)
+            .unwrap_or(HOME)
+    }
+}
+
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
@@ -107,6 +191,7 @@ fn error_page(message: &str) -> String {
 /// Downloads a page and its stylesheets. Blocking. Returns the final address
 /// and HTML; failures become an error page.
 pub fn load_page(address: &str) -> (String, String) {
+    store::begin_page();
     let response = match awv_network::fetch(address, PAGE_LIMIT) {
         Ok(r) => r,
         Err(e) => return (address.to_string(), error_page(&e)),
@@ -114,6 +199,7 @@ pub fn load_page(address: &str) -> (String, String) {
     let html = match response.content_type.as_str() {
         "text/html" | "application/xhtml+xml" => inline_styles(&response.url, &response.body),
         t if t.starts_with("text/") => format!("<pre>{}</pre>", escape(&response.body)),
+        t if response.status == 200 => format!("awv:download\n{t}"),
         t => error_page(&format!("unsupported content: {t} ({})", response.status)),
     };
     (response.url, html)
@@ -144,6 +230,9 @@ fn inline_styles(base: &str, html: &str) -> String {
         if base.starts_with("https:") && !url.starts_with("https:") {
             continue;
         }
+        if !store::permits(&url, base, Kind::Stylesheet) {
+            continue;
+        }
         let Ok(sheet) = awv_network::fetch(&url, SHEET_LIMIT) else {
             continue;
         };
@@ -161,6 +250,16 @@ fn inline_styles(base: &str, html: &str) -> String {
     }
     images::load(base, &doc);
     inline_scripts(base, &mut doc);
+    let hiding = store::hiding_css(base);
+    if let (false, Some(&body), Ok(style)) = (
+        hiding.is_empty(),
+        doc.elements_by_tag_name("body").first(),
+        doc.create_element("style"),
+    ) {
+        if doc.append_text(style, &hiding).is_ok() {
+            let _ = doc.append_child(body, style);
+        }
+    }
     awv_html::serialize(&doc)
 }
 
@@ -177,6 +276,11 @@ fn inline_scripts(base: &str, doc: &mut awv_dom::Document) {
             continue;
         };
         if base.starts_with("https:") && !url.starts_with("https:") {
+            continue;
+        }
+        if !store::permits(&url, base, Kind::Script) {
+            // Removing the address keeps the script from counting as pending.
+            let _ = doc.remove_attribute(script, "src");
             continue;
         }
         let Ok(file) = awv_network::fetch(&url, SCRIPT_LIMIT) else {

@@ -135,3 +135,24 @@ fn images_take_space_and_fit_their_container() {
     let b = get(&d, &l, "b");
     assert_eq!((b.text[0].rect.width, b.text[0].rect.height), (200.0, 50.0));
 }
+
+#[test]
+fn hidden_and_absolute_content_does_not_intrude() {
+    let (d, l) = run("<body style='margin:0'>\
+        <div style='position:absolute;top:500px'>abs</div>\
+        <div id=a style='visibility:hidden'>no</div>\
+        <div id=b style='height:5px'>tall</div><div id=c>next</div>");
+    assert_eq!(get(&d, &l, "a").content.y, 0.0);
+    assert!(get(&d, &l, "a").text.is_empty());
+    let (b, c) = (get(&d, &l, "b"), get(&d, &l, "c"));
+    assert!(c.content.y >= b.content.y + b.content.height && b.content.height > 5.0);
+}
+
+#[test]
+fn text_flows_beside_a_float() {
+    let (d, l) = run("<body style='margin:0'><div id=a>\
+        <div style='float:left;width:100px;height:50px'></div>text</div>");
+    let a = get(&d, &l, "a");
+    assert_eq!(a.text[0].rect.x, 100.0);
+    assert!(a.content.height >= 50.0);
+}

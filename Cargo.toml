@@ -11,10 +11,11 @@ members = [
     "crates/awv_network",
     "crates/awv_browser",
     "crates/awv_js",
+    "crates/awv_adblock",
 ]
 
 [workspace.package]
-version = "0.7.3"
+version = "0.15.0"
 edition = "2021"
 license = "MIT"
 

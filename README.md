@@ -1,37 +1,69 @@
-# April Web View (AWV) 0.1.0
+# April Web View (AWV)
 
-An independent web engine written in Rust, targeting Android ARM64.
-It is **not** a browser yet: 0.1.0 is an HTML parser and DOM only.
+**Source release: 0.14.0** — branded tab-management and extensions windows, following the 0.13 visual refresh. This is not a claim of full browser-engine compatibility.
 
-**Verification status: CI passed on GitHub Actions (check, tests, example).
-**
+April Web View is an experimental Android browser project with two deliberately separate paths:
 
-## Build
-Needs Rust 1.74 or newer (from the features used).
+1. **AWV Browser (daily browser UI):** the current `WebActivity` uses Android System WebView for modern-site compatibility. It includes tabs, bookmarks, history, downloads, private-profile support when the installed provider supports it, desktop user-agent mode, fullscreen, basic user-script extensions, developer diagnostics, and Rust-backed request filtering.
+2. **April Rust Engine (research engine):** the `MainActivity` / `awv_*` crates implement an independent Rust HTML/CSS/layout/paint pipeline. It is an experimental renderer, not yet a standards-complete replacement for Chromium/WebView. It currently cannot reliably run the modern web as a daily browser.
 
-    cargo fmt --all
-    cargo check --workspace
-    cargo test --workspace
-    cargo run -p awv_html --example basic
+This distinction is intentional and must remain visible in product claims. The launcher currently starts `WebActivity`; the Rust renderer can be opened from its menu as **محرّك AWV**.
 
-## Implemented 
-Tokenizer, forgiving tree builder, arena DOM with manipulation and attributes,
-serializer, input limits, errors, minimal stderr logging.
+## Build and verification
 
-## Missing
-CSS, layout, rendering, JavaScript, networking, storage, images, fonts, Android.
+Requirements: Rust toolchain, Android NDK, JDK 17, Android SDK, and Gradle 8.9.
 
-## Dependencies
-None outside the standard library.
+```bash
+cargo fmt --all -- --check
+cargo check --workspace --all-targets
+cargo test --workspace
+```
 
-## Test results
-14 tests, passing in CI.
+Android ARM64 build (the CI workflow also performs these steps):
 
-## Known limitations
-- Not WHATWG conforming; html5lib-tests have not been run.
-- No adoption agency algorithm: misnested formatting (`<b><i></b></i>`) differs from browsers.
-- No table fixups (implied `tbody`, foster parenting), no frameset, no SVG/MathML rules.
-- `<template>` has no separate content fragment; stray `</p>` creates no element.
-- Only `amp lt gt quot apos nbsp copy reg` and numeric references; `;` is required.
-- Input must already be UTF-8 text; no charset detection.
-- Comments and doctypes are simplified (doctype keeps only the name).
+```bash
+rustup target add aarch64-linux-android
+# Configure CC_aarch64_linux_android, AR_aarch64_linux_android and
+# CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER for your installed NDK.
+cargo build --release --target aarch64-linux-android -p awv_platform
+mkdir -p android/app/src/main/jniLibs/arm64-v8a
+cp target/aarch64-linux-android/release/libawv_platform.so android/app/src/main/jniLibs/arm64-v8a/
+gradle -p android :app:assembleDebug
+```
+
+The local editing environment used for this package did not have `rustc`, `cargo`, Gradle, or the Android SDK installed, so no new compile, test, or APK result is claimed here. Use CI or a configured Android development machine to verify it.
+
+## Important limitations
+
+- The daily browser is currently based on Android System WebView. It is not rendered by the custom Rust engine.
+- The Rust engine is experimental and has limited HTML/CSS/JavaScript/web-platform compatibility. It is not a drop-in WebView provider and cannot replace the system provider yet.
+- The network crate currently implements bounded HTTP/HTTPS text fetching; it is not a complete browser networking stack (no full cookie model, HTTP/2/3 browser pipeline, service workers, or full resource scheduler).
+- The ad blocker supports only a documented subset of filter syntax. It is not equivalent to uBlock Origin and cannot block every ad or tracker.
+- The user-script extension feature is not a general WebExtensions runtime. Only install scripts you trust; scripts execute in matching pages and can read or modify their page content.
+- Developer tools are a lightweight diagnostic panel, not a complete Chrome DevTools replacement.
+- Private-profile behavior depends on the installed Android WebView provider's multi-profile support. Verify provider support on-device.
+- Desktop mode changes the user agent and viewport behavior; it does not turn Android into a desktop OS or guarantee desktop-site compatibility.
+
+## Security notes
+
+TLS certificate validation must remain enabled. Do not add a certificate-error bypass. File/content access is disabled for remote pages. Keep remote debugging disabled in production. Treat user-installed scripts and filter lists as untrusted input.
+
+## Project structure
+
+- `crates/awv_html`, `awv_dom`, `awv_css`, `awv_layout`, `awv_render`: independent rendering-engine components.
+- `crates/awv_network`: bounded HTTP/HTTPS fetch layer.
+- `crates/awv_adblock`: subset filter engine.
+- `crates/awv_browser`: browser state, persistence and resource orchestration.
+- `crates/awv_platform`: JNI exports for Android.
+- `android/app`: Android browser UI and Rust-engine demonstration activity.
+
+
+## 0.13.0 interface update
+The daily browser now has a branded April home page, matching rounded blue/violet navigation surfaces, a custom vector launcher icon, and an in-app settings panel. Settings include appearance preference (system/light/dark), search engine, history saving, protection level, desktop mode, developer tools, and a confirmed browsing-data clearing action. Theme changes are persisted and take effect when the activity is reopened. The Android browser still uses the installed Android System WebView for modern-site compatibility; the independent Rust renderer remains experimental. This source update has not been compiled or device-tested in this environment.
+
+
+## 0.14.0 interface update
+The tabs manager now uses branded cards with active-tab state, URL/title labels, private-tab indication, and close controls. The user-script manager now uses matching cards with enabled state and URL match details, plus direct enable/disable, edit, and delete actions. These are user-script controls, not a full browser extension platform. This source update has not been compiled or device-tested in this environment.
+
+## 0.15.0 interface update
+The Android shell now includes a dedicated Arabic settings dialog and a persisted appearance choice (system, light, or dark). The Material 3 palette uses April blue/violet accents and coordinated dark/light surfaces. This is an Android UI update; it does not change the experimental status or standards coverage of the independent Rust rendering pipeline. Advanced desktop-mode and extension-runtime settings are not represented as active controls until they are implemented end-to-end.

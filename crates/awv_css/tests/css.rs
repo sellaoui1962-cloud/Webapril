@@ -90,3 +90,22 @@ fn malformed_css_does_not_panic() {
         parse_stylesheet(&input[..end]);
     }
 }
+
+#[test]
+fn style_tree_index_keeps_every_element_lookupable() {
+    let doc = awv_html::parse(
+        "<main id='root'><section id='a'><p id='b'>text</p></section><aside id='c'></aside></main>",
+    )
+    .unwrap();
+    let styles = style_document(&doc);
+    let elements = doc
+        .descendants(doc.root())
+        .into_iter()
+        .filter(|&node| doc.tag_name(node).is_some())
+        .collect::<Vec<_>>();
+
+    assert_eq!(styles.iter().count(), elements.len());
+    for node in elements {
+        assert!(styles.get(node).is_some());
+    }
+}

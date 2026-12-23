@@ -10,8 +10,8 @@ android {
         applicationId = "org.aprilwebview.demo"
         minSdk = 29
         targetSdk = 34
-        versionCode = 10
-        versionName = "0.7.3"
+        versionCode = 21
+        versionName = "0.15.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     compileOptions {
@@ -24,6 +24,8 @@ android {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.webkit:webkit:1.11.0")
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.0")

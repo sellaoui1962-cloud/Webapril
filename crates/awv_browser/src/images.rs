@@ -52,7 +52,11 @@ pub(crate) fn load(base: &str, doc: &Document) {
             continue;
         };
         let mixed = base.starts_with("https:") && !url.starts_with("https:");
-        if !mixed && !urls.contains(&url) && urls.len() < MAX_IMAGES {
+        if !mixed
+            && !urls.contains(&url)
+            && urls.len() < MAX_IMAGES
+            && crate::store::permits(&url, base, awv_adblock::Kind::Image)
+        {
             urls.push(url);
         }
     }

@@ -75,7 +75,8 @@ fn paint(
     images: &Images,
     out: &mut Vec<Command>,
 ) {
-    if let Some(style) = styles.get(&b.node) {
+    let shown = |s: &&&ComputedStyle| s.visible && !s.transparent;
+    if let Some(style) = styles.get(&b.node).filter(shown) {
         let outer = b.border_box();
         if style.background_color.a > 0 {
             out.push(Command::Rect {

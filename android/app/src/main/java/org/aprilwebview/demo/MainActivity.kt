@@ -2,6 +2,10 @@ package org.aprilwebview.demo
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
 import android.widget.EditText
 import android.widget.Toast
 import android.content.Context
@@ -16,7 +20,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -46,6 +55,8 @@ object Native {
     external fun step(direction: Int): String?
     external fun redirected(url: String)
     external fun flags(): Int
+    external fun command(name: String, argument: String): String?
+    external fun tabs(operation: Int, index: Int): String?
     external fun tap(x: Float, y: Float): String?
     external fun input(id: Int, value: String): String?
     external fun pending(): String?
@@ -140,8 +151,30 @@ class PageView(context: Context, private val onLink: (String) -> Unit) : View(co
     }
 }
 
+/** Asks first, then hands the file to Android's download manager. */
+private fun confirmDownload(context: Context, url: String, type: String) {
+    val uri = Uri.parse(url)
+    val name = uri.lastPathSegment?.takeIf { it.isNotBlank() && !it.startsWith(".") } ?: "download"
+    AlertDialog.Builder(context)
+        .setTitle("تنزيل الملف؟")
+        .setMessage("$name\n$type\n${uri.host}")
+        .setPositiveButton(android.R.string.ok) { _, _ ->
+            val request = DownloadManager.Request(uri)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name.takeLast(100))
+            context.getSystemService(DownloadManager::class.java).enqueue(request)
+        }
+        .setNegativeButton(android.R.string.cancel, null)
+        .show()
+}
+
 @Composable
-fun Browser(home: String) {
+private fun Item(close: () -> Unit, label: String, action: () -> Unit) {
+    DropdownMenuItem(text = { Text(label) }, onClick = { close(); action() })
+}
+
+@Composable
+fun Browser(home: String, themeMode: String, onThemeModeChange: (String) -> Unit) {
     var url by remember { mutableStateOf(HOME) }
     var html by remember { mutableStateOf(home) }
     var address by remember { mutableStateOf("") }
@@ -171,6 +204,13 @@ fun Browser(home: String) {
                 loading = false
                 if (result != null) {
                     val finalUrl = result.substringBefore('\n')
+                    val body = result.substringAfter('\n')
+                    if (body.startsWith("awv:download\n")) {
+                        confirmDownload(view, finalUrl, body.substringAfter('\n'))
+                        address = url.takeIf { it != HOME } ?: ""
+                        return@runOnUiThread
+                    }
+                    Native.command("record", finalUrl)
                     if (finalUrl != target) Native.redirected(finalUrl)
                     url = finalUrl
                     html = result.substringAfter('\n')
@@ -186,16 +226,100 @@ fun Browser(home: String) {
     fun step(direction: Int) {
         Native.step(direction)?.let { load(it) }
     }
+    // Active index, then one address per tab.
+    var tabList by remember { mutableStateOf(listOf("0", HOME)) }
+    var showTabs by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    fun tabs(operation: Int, index: Int = 0) {
+        val before = tabList.getOrNull(1 + (tabList[0].toIntOrNull() ?: 0))
+        tabList = Native.tabs(operation, index)?.split('\n') ?: return
+        val active = tabList[0].toIntOrNull() ?: 0
+        val now = tabList.getOrNull(1 + active) ?: HOME
+        // Show the newly selected tab; a new one has no history yet.
+        if (operation == 1) {
+            go(HOME)
+        } else if (operation == 2 || (operation == 3 && now != before)) {
+            load(now)
+        }
+    }
+    var menu by remember { mutableStateOf(false) }
+    var listed by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+    fun ask(name: String, argument: String = "") = Native.command(name, argument) ?: ""
+    fun toast(message: String) = Toast.makeText(view, message, Toast.LENGTH_LONG).show()
+    fun list(title: String, name: String) {
+        listed = title to ask(name).lines().filter { it.isNotEmpty() }
+    }
     LaunchedEffect(Unit) { go(HOME) }
     BackHandler(enabled = flags and 1 != 0) { step(-1) }
 
+    if (showTabs) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showTabs = false },
+            title = { Text("التبويبات") },
+            text = {
+                LazyColumn {
+                    items(tabList.size - 1) { i ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val mark = if (tabList[0] == i.toString()) "● " else ""
+                            TextButton({ showTabs = false; tabs(2, i) }, Modifier.weight(1f)) {
+                                Text(mark + tabList[i + 1].let { if (it == HOME) "الرئيسية" else it }, maxLines = 1)
+                            }
+                            TextButton({ tabs(3, i) }) { Text("✕") }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ showTabs = false; tabs(1) }) { Text("تبويب جديد") } }
+        )
+    }
+
+    listed?.let { (title, entries) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { listed = null },
+            title = { Text(title) },
+            text = {
+                LazyColumn {
+                    items(entries.size) { i ->
+                        TextButton({ listed = null; go(entries[i]) }) { Text(entries[i], maxLines = 2) }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ listed = null }) { Text("إغلاق") } }
+        )
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("إعدادات April Web View") },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item { Text("المظهر", style = MaterialTheme.typography.titleSmall) }
+                    items(listOf("system" to "حسب النظام", "light" to "فاتح", "dark" to "داكن")) { item ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = themeMode == item.first, onClick = { onThemeModeChange(item.first) })
+                            Text(item.second)
+                        }
+                    }
+                    item { HorizontalDivider(); Text("الخصوصية والحماية", style = MaterialTheme.typography.titleSmall) }
+                    item { Text("يمكنك التحكم في مستوى الحماية والاستثناءات والتصفح الخاص من قائمة المتصفح. بعض خيارات التوافق المتقدمة ستضاف لاحقاً.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    item { HorizontalDivider(); Text("البيانات", style = MaterialTheme.typography.titleSmall) }
+                    item { OutlinedButton(onClick = { ask("clear"); toast("تم طلب مسح سجل التصفح") }, modifier = Modifier.fillMaxWidth()) { Text("مسح سجل التصفح") } }
+                    item { Text("April Web View 0.15.0", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary) }
+                }
+            },
+            confirmButton = { TextButton({ showSettings = false }) { Text("تم") } }
+        )
+    }
+
     Scaffold(
         topBar = {
-            Column(Modifier.padding(8.dp)) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
                     singleLine = true,
                     placeholder = { Text("ابحث أو اكتب عنوانًا") },
                     prefix = { if (url.startsWith("http:")) Text("غير آمن  ") },
@@ -206,10 +330,43 @@ fun Browser(home: String) {
             }
         },
         bottomBar = {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
                 TextButton({ step(-1) }, enabled = flags and 1 != 0) { Text("◀", fontSize = 22.sp) }
                 TextButton({ step(1) }, enabled = flags and 2 != 0) { Text("▶", fontSize = 22.sp) }
                 TextButton({ go(HOME) }) { Text("⌂", fontSize = 26.sp) }
+                TextButton({ tabs(0); showTabs = true }) { Text("❐ ${tabList.size - 1}", fontSize = 20.sp) }
+                Box {
+                    TextButton({ menu = true }) { Text("⋮", fontSize = 24.sp) }
+                    DropdownMenu(menu, { menu = false }) {
+                        val level = ask("level").toIntOrNull() ?: 1
+                        val incognito = ask("private") == "1"
+                        Item({ menu = false }, "إضافة/حذف من المفضلة") {
+                            if (url != HOME) toast(if (ask("bookmark", url) == "1") "أُضيفت" else "حُذفت")
+                        }
+                        Item({ menu = false }, "المفضلة") { list("المفضلة", "bookmarks") }
+                        Item({ menu = false }, "السجل") { list("السجل", "history") }
+                        Item({ menu = false }, "مسح السجل") { ask("clear"); toast("مُسح السجل") }
+                        Item({ menu = false }, "الحماية: " + listOf("متوقفة", "عادية", "صارمة")[level]) {
+                            ask("level", ((level + 1) % 3).toString()); load(url)
+                        }
+                        Item({ menu = false }, "استثناء هذا الموقع (محظور: ${ask("blocked")})") {
+                            if (url != HOME) { ask("allow", url); load(url) }
+                        }
+                        Item({ menu = false }, "تحديث قوائم الحظر") {
+                            toast("جارٍ التحديث…")
+                            thread {
+                                val message = ask("update")
+                                view.runOnUiThread { toast(message) }
+                            }
+                        }
+                        Item({ menu = false }, if (incognito) "إيقاف التصفح الخاص" else "تصفح خاص") {
+                            ask("private", if (incognito) "0" else "1")
+                            toast(if (incognito) "السجل مفعّل" else "لن يُحفظ السجل")
+                        }
+                        Item({ menu = false }, "التنزيلات") { view.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+                        Item({ menu = false }, "الإعدادات") { showSettings = true }
+                    }
+                }
                 if (loading) {
                     TextButton({ request++; loading = false }) { Text("✕", fontSize = 22.sp) }
                 } else {
@@ -235,9 +392,26 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val home = assets.open("index.html").bufferedReader().use { it.readText() }
+        Native.command("init", filesDir.absolutePath)
+        val prefs = getSharedPreferences("awv_preferences", Context.MODE_PRIVATE)
         setContent {
-            val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colors) { Browser(home) }
+            var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "system") ?: "system") }
+            val dark = when (themeMode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            val scheme = if (dark) darkColorScheme(
+                primary = Color(0xFF9B8CFF), secondary = Color(0xFF39BDF8),
+                tertiary = Color(0xFF35D6B0), background = Color(0xFF080D22),
+                surface = Color(0xFF101936)
+            ) else lightColorScheme(
+                primary = Color(0xFF4058D6), secondary = Color(0xFF168FD0),
+                tertiary = Color(0xFF009F83), background = Color(0xFFF3F5FF),
+                surface = Color(0xFFFFFFFF)
+            )
+            MaterialTheme(colorScheme = scheme) {
+                Browser(home, themeMode) { mode ->
+                    themeMode = mode
+                    prefs.edit().putString("theme_mode", mode).apply()
+                }
+            }
         }
     }
 }
