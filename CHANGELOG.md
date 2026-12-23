@@ -1,3 +1,11 @@
+## 0.18.7
+- Replace ambiguous Kotlin synthetic `text` and `background` properties with explicit Android setters.
+- Android versionCode 31.
+
+## 0.18.6
+- Fix Kotlin receiver-property shadowing in WebActivity glass header and microphone button (`this.background`, `this.text`).
+- Android versionCode 30.
+
 # Changelog
 
 ## 0.18.5

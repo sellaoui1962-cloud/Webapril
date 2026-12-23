@@ -139,11 +139,11 @@ class WebActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(5), dp(4), dp(5), dp(4))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            setBackground(GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(color("#E7EDFF", "#CC18265B"), color("#DCE5FF", "#CC101638"))).apply {
                 cornerRadius = dp(28).toFloat()
                 setStroke(dp(1), color("#B8C9FF", "#536DDB"))
-            }
+            })
         }
         fun headerButton(label: String, description: String, accent: Boolean = false, action: (View) -> Unit): Button {
             val b = Button(this, null, android.R.attr.borderlessButtonStyle)
@@ -181,16 +181,16 @@ class WebActivity : Activity() {
         headerButton("⋮", "المزيد") { showMenu(it) }
 
         val mic = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            text = "MIC"
+            setText("MIC")
             contentDescription = "البحث الصوتي"
             textSize = 10f
             isAllCaps = true
             setTextColor(color("#3156B8", "#D8C9FF"))
-            background = GradientDrawable().apply {
+            setBackground(GradientDrawable().apply {
                 setColor(color("#E5E9FF", "#24245D"))
                 cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), color("#AABEFF", "#8D62FF"))
-            }
+            })
             setOnClickListener { voice() }
         }
         val searchRow = LinearLayout(this).apply {
@@ -561,7 +561,7 @@ class WebActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(10), dp(8), dp(10))
-                background = GradientDrawable().apply {
+                setBackground(GradientDrawable().apply {
                     setColor(color(if (index == this@WebActivity.current) "#E9EDFF" else "#FFFFFF", if (index == this@WebActivity.current) "#20294B" else "#171D35"))
                     cornerRadius = dp(16).toFloat()
                     setStroke(dp(1), color(if (index == this@WebActivity.current) "#7775F5" else "#DCE3FF", if (index == this@WebActivity.current) "#7775F5" else "#303A69"))
@@ -728,7 +728,7 @@ class WebActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(12), dp(14), dp(10))
-                background = GradientDrawable().apply {
+                setBackground(GradientDrawable().apply {
                     setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat()
                     setStroke(dp(1), color("#DCE3FF", "#303A69"))
                 }
@@ -1008,7 +1008,7 @@ class WebActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(dp(14), dp(10), dp(10), dp(10))
-                background = GradientDrawable().apply {
+                setBackground(GradientDrawable().apply {
                     setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat()
                     setStroke(dp(1), color("#E0E6FF", "#303A69"))
                 }
@@ -1060,7 +1060,7 @@ class WebActivity : Activity() {
         val engineLabel = TextView(this).apply {
             text = "محرك البحث: ${ENGINES[prefs.getInt("engine", 0)].first}  ·  اضغط للتغيير"
             textSize = 14f; setTextColor(color("#18203D", "#F1F3FF")); setPadding(dp(14), dp(15), dp(14), dp(15))
-            background = GradientDrawable().apply { setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat() }
+            setBackground(GradientDrawable().apply { setColor(color("#FFFFFF", "#171D35")); cornerRadius = dp(16).toFloat() }
             setOnClickListener {
                 val next = (prefs.getInt("engine", 0) + 1) % ENGINES.size
                 prefs.edit().putInt("engine", next).apply(); text = "محرك البحث: ${ENGINES[next].first}  ·  اضغط للتغيير"
@@ -1078,7 +1078,7 @@ class WebActivity : Activity() {
         val clear = Button(this).apply {
             text = "مسح سجل التصفح وملفات الارتباط وذاكرة التخزين المؤقت"
             setTextColor(color("#FFFFFF", "#FFFFFF"))
-            background = GradientDrawable().apply { setColor(color("#6552D9", "#5542D4")); cornerRadius = dp(16).toFloat() }
+            setBackground(GradientDrawable().apply { setColor(color("#6552D9", "#5542D4")); cornerRadius = dp(16).toFloat() }
             setOnClickListener {
                 AlertDialog.Builder(this@WebActivity).setTitle("مسح بيانات التصفح؟")
                     .setMessage("سيتم مسح السجل وملفات الارتباط وبيانات المواقع وذاكرة التخزين المؤقت.")
