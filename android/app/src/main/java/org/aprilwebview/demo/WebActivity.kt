@@ -208,6 +208,20 @@ class WebActivity : Activity() {
             addView(searchRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
         }
 
+        // The floating bottom dock must exist before buttons are added to it.
+        bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            elevation = dp(10).toFloat()
+            setBackground(GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(color("#E7EDFF", "#111A40"), color("#DCE5FF", "#0C1230"))).apply {
+                cornerRadius = dp(30).toFloat()
+                setStroke(dp(1), color("#B8C9FF", "#536DDB"))
+            })
+        }
+
         fun button(label: String, action: (View) -> Unit): Button {
             val b = Button(this, null, android.R.attr.borderlessButtonStyle)
             b.text = label
@@ -250,7 +264,9 @@ class WebActivity : Activity() {
             addView(this@WebActivity.top)
             addView(this@WebActivity.progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
             addView(this@WebActivity.holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(this@WebActivity.bottom)
+            addView(this@WebActivity.bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)).apply {
+                leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(6); bottomMargin = dp(8)
+            })
         }
         root = FrameLayout(this)
         root.addView(page)
@@ -303,7 +319,7 @@ class WebActivity : Activity() {
                         "tabs" -> showTabs()
                         "bookmarks" -> showList("المفضلة", "bookmarks")
                         "history" -> showList("سجل التصفح", "history")
-                        "downloads" -> startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                        "downloads" -> openDownloads()
                         "settings" -> showSettings()
                         "voice" -> voice()
                         "private" -> newPrivateTab()
@@ -359,6 +375,24 @@ class WebActivity : Activity() {
                 if (request.isForMainFrame && view === web() && response.statusCode >= 500) {
                     toast("خطأ من الخادم: HTTP ${response.statusCode}")
                 }
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // Returning false here (the default) would kill the whole app.
+                val visible = tab === tabs.getOrNull(current)
+                if (visible) leaveVideo()
+                holder.removeView(view)
+                view.destroy()
+                tab.web = null
+                tab.state = null
+                recent.remove(tab)
+                if (visible) {
+                    // After a real crash, do not reload the page that caused it.
+                    if (detail.didCrash()) tab.url = START
+                    show(current)
+                    toast("أُعيد تشغيل عارض الصفحة")
+                }
+                return true
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -893,7 +927,15 @@ class WebActivity : Activity() {
         }
     }
 
-    private fun level() = Native.command("level", "")?.toIntOrNull() ?: 1
+    private fun openDownloads() {
+        try {
+            startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+        } catch (e: ActivityNotFoundException) {
+            toast("لا يوجد تطبيق لعرض التنزيلات")
+        }
+    }
+
+    private fun level() = (Native.command("level", "")?.toIntOrNull() ?: 1).coerceIn(0, 2)
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
@@ -913,7 +955,7 @@ class WebActivity : Activity() {
             },
             "المفضلة" to { showList("المفضلة", "bookmarks") },
             "السجل" to { showList("السجل", "history") },
-            "التنزيلات" to { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) },
+            "التنزيلات" to { openDownloads() },
             "مشاركة الرابط" to {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tabs[current].url)
                 startActivity(Intent.createChooser(send, null))
@@ -1091,7 +1133,7 @@ class WebActivity : Activity() {
         }
         panel.addView(clear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
         val about = TextView(this).apply {
-            text = "April Web View 0.16.0\nتصفح أسرع، خصوصية أوضح، وتحكم أكبر.\n\nمحرك التصفح اليومي يستخدم Android System WebView، ومحرك April Rust ما زال تجريبياً."
+            text = "April Web View 0.18.10\nتصفح أسرع، خصوصية أوضح، وتحكم أكبر.\n\nمحرك التصفح اليومي يستخدم Android System WebView، ومحرك April Rust ما زال تجريبياً."
             textSize = 11f
             setTextColor(color("#68718F", "#A5AECF"))
             setPadding(dp(4), dp(16), dp(4), dp(8))

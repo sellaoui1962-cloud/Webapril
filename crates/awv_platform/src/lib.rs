@@ -227,7 +227,7 @@ pub extern "system" fn Java_org_aprilwebview_demo_Native_tabs<'l>(
 
 /// Settings, bookmarks, history and filter updates. "update" blocks.
 #[no_mangle]
-pub extern "system" fn Java_org_aprilwebview_demo_Native_command<'l>(
+pub extern "system" fn Java_org_aprilwebview_demo_Native_commandNative<'l>(
     mut env: JNIEnv<'l>,
     _this: JObject<'l>,
     name: JString<'l>,

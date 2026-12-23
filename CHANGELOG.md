@@ -1,3 +1,8 @@
+## 0.18.10 (not yet built)
+- Fixed the launch crash: the bottom toolbar (`bottom`) was never created.
+- Fixed the JNI name of `commandNative`, without which April Shield did nothing.
+- A lost WebView renderer now reloads the tab instead of closing the app.
+
 ## 0.18.9
 - Make optional Rust JNI loading failure non-fatal to the Android browser shell.
 - Add safe fallback for native command bridge when the Rust library is unavailable.
