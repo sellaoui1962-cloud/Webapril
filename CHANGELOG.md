@@ -1,3 +1,8 @@
+## 0.18.9
+- Make optional Rust JNI loading failure non-fatal to the Android browser shell.
+- Add safe fallback for native command bridge when the Rust library is unavailable.
+- Replace legacy launcher graphic with a custom Android adaptive vector icon.
+
 ## 0.18.8\n- Fix missing closing parentheses in five `setBackground(GradientDrawable().apply { ... })` calls that prevented Kotlin parsing.\n- Android versionCode 32.\n\n## 0.18.7
 - Replace ambiguous Kotlin synthetic `text` and `background` properties with explicit Android setters.
 - Android versionCode 31.

@@ -2,8 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_april_launcher"
-        android:roundIcon="@drawable/ic_april_launcher"
+        android:icon="@mipmap/ic_april_launcher"
+        android:roundIcon="@mipmap/ic_april_launcher"
         android:label="April Web View"
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

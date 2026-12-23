@@ -44,8 +44,14 @@ import java.nio.ByteBuffer
 import kotlin.concurrent.thread
 
 object Native {
-    init {
+    /** The browser UI must remain launchable even if the optional Rust JNI library is absent. */
+    val available: Boolean = try {
         System.loadLibrary("awv_platform")
+        true
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     external fun open(html: String, base: String, width: Int, minHeight: Int, density: Float): Int
@@ -55,7 +61,17 @@ object Native {
     external fun step(direction: Int): String?
     external fun redirected(url: String)
     external fun flags(): Int
-    external fun command(name: String, argument: String): String?
+    private external fun commandNative(name: String, argument: String): String?
+
+    /** Safe bridge used by the Android browser shell. */
+    fun command(name: String, argument: String): String? {
+        if (!available) return when (name) {
+            "level" -> "1"
+            "blocks" -> "0"
+            else -> null
+        }
+        return try { commandNative(name, argument) } catch (_: UnsatisfiedLinkError) { null }
+    }
     external fun tabs(operation: Int, index: Int): String?
     external fun tap(x: Float, y: Float): String?
     external fun input(id: Int, value: String): String?
