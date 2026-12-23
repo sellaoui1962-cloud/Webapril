@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.1
+- Fix Kotlin receiver-name collisions in browser UI construction (`top`, `bottom`, `current`, and `background`).
+- Use `WebSettingsCompat` for the Safe Browsing setting supported by AndroidX WebKit.
+- Increment Android versionCode to 25.
+- This is a source-level build fix; compilation still needs confirmation in GitHub Actions.
+
+
 ## 0.18.0
 - Fixed float sizing: removed an unintended 0.5 CSS-pixel expansion that caused the `text_flows_beside_a_float` CI test to fail (100.5px instead of 100px).
 - Added regression coverage for exact left/right float widths and text flow beside floats.

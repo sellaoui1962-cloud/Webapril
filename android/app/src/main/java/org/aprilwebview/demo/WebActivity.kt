@@ -7,6 +7,7 @@ import android.speech.RecognizerIntent
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebSettingsCompat
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.WriterException
 import com.google.zxing.qrcode.QRCodeWriter
@@ -147,7 +148,7 @@ class WebActivity : Activity() {
         bottom = LinearLayout(this).apply {
             gravity = android.view.Gravity.CENTER
             setPadding(dp(4), dp(3), dp(4), dp(5))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            this.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(color("#E8ECFF", "#11152A"), color("#DDE4FF", "#080B18"))).apply {
                 cornerRadii = floatArrayOf(dp(20).toFloat(),dp(20).toFloat(),dp(20).toFloat(),dp(20).toFloat(),0f,0f,0f,0f)
                 setStroke(dp(1), color("#C6D2FF", "#333D73"))
@@ -177,10 +178,10 @@ class WebActivity : Activity() {
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(background)
-            addView(top)
-            addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
-            addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(bottom)
+            addView(this@WebActivity.top)
+            addView(this@WebActivity.progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+            addView(this@WebActivity.holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(this@WebActivity.bottom)
         }
         root = FrameLayout(this)
         root.addView(page)
@@ -214,7 +215,7 @@ class WebActivity : Activity() {
             mediaPlaybackRequiresUserGesture = true
             if (android.os.Build.VERSION.SDK_INT >= 26) offscreenPreRaster = false
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
-                WebViewCompat.setSafeBrowsingEnabled(web, true)
+                WebSettingsCompat.setSafeBrowsingEnabled(web.settings, true)
             }
         }
         // Bound renderer priority: Android may reclaim a background renderer
@@ -439,9 +440,9 @@ class WebActivity : Activity() {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(10), dp(8), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(color(if (index == current) "#E9EDFF" else "#FFFFFF", if (index == current) "#20294B" else "#171D35"))
+                    setColor(color(if (index == this@WebActivity.current) "#E9EDFF" else "#FFFFFF", if (index == this@WebActivity.current) "#20294B" else "#171D35"))
                     cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), color(if (index == current) "#7775F5" else "#DCE3FF", if (index == current) "#7775F5" else "#303A69"))
+                    setStroke(dp(1), color(if (index == this@WebActivity.current) "#7775F5" else "#DCE3FF", if (index == this@WebActivity.current) "#7775F5" else "#303A69"))
                 }
             }
             val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

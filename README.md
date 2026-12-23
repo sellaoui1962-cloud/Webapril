@@ -1,6 +1,6 @@
 # April Web View (AWV)
 
-**Source release: 0.18.0** — persistent privacy and desktop preferences, refined settings, and tab-limit controls. This is not a claim of full browser-engine compatibility.
+**Source release: 0.18.1** — persistent privacy and desktop preferences, refined settings, and tab-limit controls. This is not a claim of full browser-engine compatibility.
 
 April Web View is an experimental Android browser project with two deliberately separate paths:
 
@@ -85,6 +85,6 @@ This is a source-level update. It has not been compiled or device-tested in this
 The layout engine now borrows the CSS `StyleTree` directly and reuses its existing `NodeId` index. Earlier layout passes rebuilt a temporary `HashMap` from all computed styles; this version removes that repeated allocation and duplication. This is a structural allocation reduction, not a measured speed claim. Benchmarks and Android/device verification are still required. The daily browser continues to use Android System WebView; the Rust renderer remains experimental. Android versionCode is 23 and versionName is 0.17.0.
 
 
-## 0.18.0 Float layout regression fix
+## 0.18.1 Float layout regression fix
 
-The float placement code previously added an unexplained 0.5 CSS-pixel allowance to the computed float width. That made a 100px CSS float occupy 100.5px and shifted adjacent text, matching the failure shown in the supplied GitHub Actions log. The allowance has been removed, and regression tests now cover exact left/right float widths and text placement. This is a targeted correctness fix, not a claim of full CSS float conformance. Android versionCode is 24 and versionName is 0.18.0. The Rust and Android builds still need to be run in CI; this environment does not have the Rust toolchain installed.
+The float placement code previously added an unexplained 0.5 CSS-pixel allowance to the computed float width. That made a 100px CSS float occupy 100.5px and shifted adjacent text, matching the failure shown in the supplied GitHub Actions log. The allowance has been removed, and regression tests now cover exact left/right float widths and text placement. This is a targeted correctness fix, not a claim of full CSS float conformance. Android versionCode is 24 and versionName is 0.18.1. The Rust and Android builds still need to be run in CI; this environment does not have the Rust toolchain installed.
