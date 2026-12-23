@@ -151,8 +151,23 @@ fn hidden_and_absolute_content_does_not_intrude() {
 #[test]
 fn text_flows_beside_a_float() {
     let (d, l) = run("<body style='margin:0'><div id=a>\
-        <div style='float:left;width:100px;height:50px'></div>text</div>");
+        <div id=fl style='float:left;width:100px;height:50px'></div>text</div>");
     let a = get(&d, &l, "a");
+    let fl = get(&d, &l, "fl");
+    assert_eq!(fl.content.x, 0.0);
+    assert_eq!(fl.content.width, 100.0);
     assert_eq!(a.text[0].rect.x, 100.0);
+    assert!(a.content.height >= 50.0);
+}
+
+#[test]
+fn right_float_keeps_exact_css_width_and_text_wraps_before_it() {
+    let (d, l) = run("<body style='margin:0'><div id=a>\
+        <div id=fl style='float:right;width:120px;height:50px'></div>text</div>");
+    let a = get(&d, &l, "a");
+    let fl = get(&d, &l, "fl");
+    assert_eq!(fl.content.width, 120.0);
+    assert_eq!(fl.content.x + fl.content.width, 800.0);
+    assert!(a.text[0].rect.x + a.text[0].rect.width <= fl.content.x);
     assert!(a.content.height >= 50.0);
 }

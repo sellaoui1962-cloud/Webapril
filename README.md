@@ -1,6 +1,6 @@
 # April Web View (AWV)
 
-**Source release: 0.14.0** — branded tab-management and extensions windows, following the 0.13 visual refresh. This is not a claim of full browser-engine compatibility.
+**Source release: 0.18.0** — persistent privacy and desktop preferences, refined settings, and tab-limit controls. This is not a claim of full browser-engine compatibility.
 
 April Web View is an experimental Android browser project with two deliberately separate paths:
 
@@ -67,3 +67,24 @@ The tabs manager now uses branded cards with active-tab state, URL/title labels,
 
 ## 0.15.0 interface update
 The Android shell now includes a dedicated Arabic settings dialog and a persisted appearance choice (system, light, or dark). The Material 3 palette uses April blue/violet accents and coordinated dark/light surfaces. This is an Android UI update; it does not change the experimental status or standards coverage of the independent Rust rendering pipeline. Advanced desktop-mode and extension-runtime settings are not represented as active controls until they are implemented end-to-end.
+
+
+## 0.16.0 reliability and settings update
+
+- Persist the "save browsing history" preference across app restarts.
+- Persist desktop-site mode and restore it when the browser starts.
+- Keep the tab-cap preference in the settings panel alongside the existing 5/30-tab behavior.
+- Add a clear note in About explaining the distinction between the daily Android System WebView path and the experimental Rust renderer.
+- Android versionCode is 22 and versionName is 0.16.0.
+
+This is a source-level update. It has not been compiled or device-tested in this environment.
+
+
+## 0.17.0 Rust layout update
+
+The layout engine now borrows the CSS `StyleTree` directly and reuses its existing `NodeId` index. Earlier layout passes rebuilt a temporary `HashMap` from all computed styles; this version removes that repeated allocation and duplication. This is a structural allocation reduction, not a measured speed claim. Benchmarks and Android/device verification are still required. The daily browser continues to use Android System WebView; the Rust renderer remains experimental. Android versionCode is 23 and versionName is 0.17.0.
+
+
+## 0.18.0 Float layout regression fix
+
+The float placement code previously added an unexplained 0.5 CSS-pixel allowance to the computed float width. That made a 100px CSS float occupy 100.5px and shifted adjacent text, matching the failure shown in the supplied GitHub Actions log. The allowance has been removed, and regression tests now cover exact left/right float widths and text placement. This is a targeted correctness fix, not a claim of full CSS float conformance. Android versionCode is 24 and versionName is 0.18.0. The Rust and Android builds still need to be run in CI; this environment does not have the Rust toolchain installed.

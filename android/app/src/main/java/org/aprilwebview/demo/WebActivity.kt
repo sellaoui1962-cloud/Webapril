@@ -93,6 +93,8 @@ class WebActivity : Activity() {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
         developer = prefs.getBoolean("developer", false)
+        noHistory = prefs.getBoolean("no_history", false)
+        desktop = prefs.getBoolean("desktop_mode", false)
         Native.command("init", filesDir.absolutePath)
         // A private profile left over from a killed process is removed.
         dropPrivateProfile()
@@ -798,6 +800,7 @@ class WebActivity : Activity() {
             },
             (if (desktop) "وضع الهاتف" else "وضع سطح المكتب") to {
                 desktop = !desktop
+                prefs.edit().putBoolean("desktop_mode", desktop).apply()
                 tabs.forEach { t -> t.web?.let { applyMode(it) } }
                 web()?.reload()
                 Unit
@@ -836,7 +839,10 @@ class WebActivity : Activity() {
                 developer = !developer
                 prefs.edit().putBoolean("developer", developer).apply()
             },
-            (if (noHistory) "تشغيل السجل" else "إيقاف حفظ السجل") to { noHistory = !noHistory },
+            (if (noHistory) "تشغيل السجل" else "إيقاف حفظ السجل") to {
+                noHistory = !noHistory
+                prefs.edit().putBoolean("no_history", noHistory).apply()
+            },
             "محرك البحث: " + ENGINES[prefs.getInt("engine", 0)].first to {
                 prefs.edit().putInt("engine", (prefs.getInt("engine", 0) + 1) % ENGINES.size).apply()
             },
@@ -910,13 +916,19 @@ class WebActivity : Activity() {
         }
         panel.addView(themeGroup)
         heading("الخصوصية والحماية")
-        row("حفظ سجل التصفح", "إيقافه يمنع تسجيل الصفحات الجديدة", !noHistory) { noHistory = !it }
+        row("حفظ سجل التصفح", "إيقافه يمنع تسجيل الصفحات الجديدة", !noHistory) {
+            noHistory = !it
+            prefs.edit().putBoolean("no_history", noHistory).apply()
+        }
         row("حماية التتبع والإعلانات", "مستوى الحماية الحالي: ${listOf("متوقفة", "عادية", "صارمة")[level()]}", level() > 0) {
             Native.command("level", if (it) "2" else "0")
             web()?.reload()
         }
         row("التصفح بصفة سطح المكتب", "طلب نسخة سطح المكتب من المواقع", desktop) {
-            desktop = it; tabs.forEach { tab -> tab.web?.let(::applyMode) }; web()?.reload()
+            desktop = it
+            prefs.edit().putBoolean("desktop_mode", it).apply()
+            tabs.forEach { tab -> tab.web?.let(::applyMode) }
+            web()?.reload()
         }
         row("أدوات المطوّر", "إظهار أدوات التشخيص وسجل الشبكة", developer) {
             developer = it; prefs.edit().putBoolean("developer", it).apply()
@@ -935,6 +947,10 @@ class WebActivity : Activity() {
         row("السماح حتى 30 تبويباً", "عند الإيقاف يصبح الحد الأقصى 5 تبويبات", prefs.getBoolean("keep_tabs", true)) {
             prefs.edit().putBoolean("keep_tabs", it).apply()
         }
+        heading("التبويبات")
+        row("الاحتفاظ بحد أقصى 30 تبويباً", "عند الإيقاف يصبح الحد الأقصى 5 تبويبات", prefs.getBoolean("keep_tabs", true)) {
+            prefs.edit().putBoolean("keep_tabs", it).apply()
+        }
         heading("البيانات")
         val clear = Button(this).apply {
             text = "مسح سجل التصفح وملفات الارتباط وذاكرة التخزين المؤقت"
@@ -951,7 +967,14 @@ class WebActivity : Activity() {
             }
         }
         panel.addView(clear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
-        val scroll = ScrollView(this).apply { addView(panel) }
+        val about = TextView(this).apply {
+            text = "April Web View 0.16.0\nتصفح أسرع، خصوصية أوضح، وتحكم أكبر.\n\nمحرك التصفح اليومي يستخدم Android System WebView، ومحرك April Rust ما زال تجريبياً."
+            textSize = 11f
+            setTextColor(color("#68718F", "#A5AECF"))
+            setPadding(dp(4), dp(16), dp(4), dp(8))
+        }
+        panel.addView(about)
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(panel) }
         AlertDialog.Builder(this)
             .setTitle("April Web View  ·  الإعدادات")
             .setView(scroll)

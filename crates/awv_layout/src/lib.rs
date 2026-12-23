@@ -5,7 +5,6 @@ use awv_css::{
     Align, Border, BorderStyle, ComputedStyle, Display, Float, Justify, Length, LineHeight, StyleTree,
 };
 use awv_dom::{Document, NodeData, NodeId};
-use std::collections::HashMap;
 use unicode_bidi::{BidiInfo, Level};
 
 /// Deeper content is not laid out, which bounds recursion.
@@ -118,7 +117,7 @@ pub fn layout_with(
 ) -> Layout {
     let engine = Engine {
         doc,
-        styles: styles.iter().map(|(id, s)| (*id, s)).collect(),
+        styles,
         measurer,
     };
     let root = doc.children(doc.root()).iter().find_map(|&id| {
@@ -229,13 +228,15 @@ struct Inline<'a> {
 
 struct Engine<'a> {
     doc: &'a Document,
-    styles: HashMap<NodeId, &'a ComputedStyle>,
+    // Borrow the indexed style tree instead of cloning every (NodeId, style)
+    // pair into a temporary HashMap on each layout pass.
+    styles: &'a StyleTree,
     measurer: &'a dyn TextMeasurer,
 }
 
 impl<'a> Engine<'a> {
     fn style(&self, id: NodeId) -> Option<&'a ComputedStyle> {
-        self.styles.get(&id).copied()
+        self.styles.get(id)
     }
 
     /// Inline elements that contain blocks are treated as blocks.
@@ -889,7 +890,7 @@ impl<'a> Engine<'a> {
         depth: usize,
     ) {
         let area = target.content;
-        let width = (self.preferred(id, s, area.width, depth + 1) + 0.5).min(area.width);
+        let width = self.preferred(id, s, area.width, depth + 1).min(area.width);
         let mut y = top + resolve(s.margin.top, area.width);
         let (mut l, mut r) = insets(floats, &area, y);
         if l + r + width > area.width {

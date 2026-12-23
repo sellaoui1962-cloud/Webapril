@@ -40,3 +40,8 @@ Test with cache cold and warm separately. Do not compare a warm-cache AWV run wi
 3. Add a real resource priority scheduler only to the independent Rust network engine after it supports subresources and cancellation.
 4. Add repeatable Android macrobenchmarks and memory profiling before tuning cache sizes or tab limits.
 5. Keep the Rust renderer and the daily WebView browser clearly distinguished until the Rust engine passes web-platform compatibility and security tests.
+
+
+## 0.17.0 source-level change
+
+The layout engine no longer collects the complete `StyleTree` into a fresh `HashMap` for every layout pass. It borrows `StyleTree` and performs lookups through the index already built by CSS computation. This should reduce temporary allocations and duplicate index storage during layout, but the effect has not been measured. Use the benchmark protocol above before describing it as a runtime speed improvement.
